@@ -1,0 +1,88 @@
+/**
+ * Preload 安全桥接层（contextIsolation=true，nodeIntegration=false）。
+ * 只暴露白名单 API，渲染进程拿不到 Node/Electron 原生能力。
+ * 主窗口与宠物窗口共用此 preload，通过 window.plantPet 访问。
+ */
+
+import { contextBridge, ipcRenderer } from 'electron'
+import { IPC } from '../shared/types'
+
+export interface PlantPetApi {
+  // 曲库
+  listTracks(): Promise<unknown[]>
+  removeTrack(id: string): Promise<boolean>
+  importFolder(): Promise<number>
+  onLibraryChanged(cb: () => void): () => void
+
+  // 搜索与下载
+  search(keyword: string, instrument: string): Promise<unknown[]>
+  download(result: unknown): Promise<{ ok: boolean; track?: unknown; message?: string }>
+  cancelDownload(key: string): void
+  onDownloadProgress(cb: (p: unknown) => void): () => void
+
+  // 宠物窗口
+  petHitTest(hovering: boolean): void
+  petDrag(dx: number, dy: number): void
+  setClickThrough(enabled: boolean): void
+  petToggle(): void
+  petHide(): void
+  emitPlayerState(s: unknown): void
+  onPetPlayerState(cb: (s: unknown) => void): () => void
+  showContextMenu(): void
+  showMiniPanel(): void
+  onPetCommand(cmd: string, cb: (detail: unknown) => void): () => void
+
+  // 应用
+  minimize(): void
+  closeToTray(): void
+  quit(): void
+  getPaths(): Promise<{ data: string; music: string }>
+  openExternal(url: string): void
+}
+
+const api: PlantPetApi = {
+  listTracks: () => ipcRenderer.invoke(IPC.LIBRARY_LIST),
+  removeTrack: (id) => ipcRenderer.invoke(IPC.LIBRARY_REMOVE, id),
+  importFolder: () => ipcRenderer.invoke(IPC.LIBRARY_IMPORT_FOLDER),
+  onLibraryChanged: (cb) => {
+    const fn = () => cb()
+    ipcRenderer.on(IPC.LIBRARY_CHANGED, fn)
+    return () => ipcRenderer.removeListener(IPC.LIBRARY_CHANGED, fn)
+  },
+
+  search: (keyword, instrument) => ipcRenderer.invoke(IPC.SEARCH, keyword, instrument),
+  download: (result) => ipcRenderer.invoke(IPC.DOWNLOAD_START, result),
+  cancelDownload: (key) => ipcRenderer.send(IPC.DOWNLOAD_CANCEL, key),
+  onDownloadProgress: (cb) => {
+    const fn = (_e: unknown, p: unknown) => cb(p)
+    ipcRenderer.on(IPC.DOWNLOAD_PROGRESS, fn)
+    return () => ipcRenderer.removeListener(IPC.DOWNLOAD_PROGRESS, fn)
+  },
+
+  petHitTest: (hovering) => ipcRenderer.send(IPC.PET_HIT_TEST, hovering),
+  petDrag: (dx, dy) => ipcRenderer.send(IPC.PET_DRAG, dx, dy),
+  setClickThrough: (enabled) => ipcRenderer.send(IPC.PET_SET_CLICKTHROUGH, enabled),
+  petToggle: () => ipcRenderer.send(IPC.PET_TOGGLE),
+  petHide: () => ipcRenderer.send(IPC.PET_HIDE),
+  emitPlayerState: (s) => ipcRenderer.send(IPC.PET_PLAYER_STATE, s),
+  onPetPlayerState: (cb) => {
+    const fn = (_e: unknown, s: unknown) => cb(s)
+    ipcRenderer.on(IPC.PET_PLAYER_STATE, fn)
+    return () => ipcRenderer.removeListener(IPC.PET_PLAYER_STATE, fn)
+  },
+  showContextMenu: () => ipcRenderer.send(IPC.PET_CONTEXT_MENU),
+  showMiniPanel: () => ipcRenderer.send(IPC.PET_MINI_PANEL),
+  onPetCommand: (cmd, cb) => {
+    const fn = (_e: unknown, detail: unknown) => cb(detail)
+    ipcRenderer.on(cmd, fn)
+    return () => ipcRenderer.removeListener(cmd, fn)
+  },
+
+  minimize: () => ipcRenderer.send(IPC.APP_MINIMIZE),
+  closeToTray: () => ipcRenderer.send(IPC.APP_CLOSE_TO_TRAY),
+  quit: () => ipcRenderer.send(IPC.APP_QUIT),
+  getPaths: () => ipcRenderer.invoke(IPC.APP_GET_PATHS),
+  openExternal: (url) => ipcRenderer.send('shell:open-external', url)
+}
+
+contextBridge.exposeInMainWorld('plantPet', api)

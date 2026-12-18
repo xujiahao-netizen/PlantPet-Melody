@@ -1,0 +1,8 @@
+# 本地音频分析依赖（完全离线，无需任何 API Key）
+# 建议 Python 3.10+（已在 Python 3.13 + librosa 1.1.0 实测通过）
+# 安装（国内用户推荐阿里云镜像；清华镜像元数据不同步会报找不到 librosa）：
+#   pip install -r requirements.txt -i https://mirrors.aliyun.com/pypi/simple/
+numpy>=1.24
+librosa>=0.10.1
+soundfile>=0.12.1
+numba>=0.59

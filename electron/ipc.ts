@@ -1,0 +1,219 @@
+/**
+ * IPC 接线中枢：把检索、下载、分析、曲库、播放器、宠物串成一条完整链路。
+ *
+ * 下载入库流程（对应需求"搜索下载→本地分析→入库→联动"）：
+ *   SEARCH 元数据初筛 → DOWNLOAD_START 下载 → analyzeAndRescore 本地特征二次评分
+ *   → upsertTrack 入库 → LIBRARY_CHANGED 广播 → 播放器/宠物收到更新
+ */
+
+import { ipcMain, BrowserWindow, dialog, shell, Menu } from 'electron'
+import { createHash } from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import {
+  IPC,
+  type DownloadProgress,
+  type Instrument,
+  type SearchResult,
+  type Track
+} from '../shared/types'
+import { searchAll } from './sources'
+import { Downloader } from './downloader'
+import { analyzeAndRescore, makeFileKey } from './featureAnalyzer'
+import { getCachedFeatures, listTracks, musicDir, removeTrack, upsertTrack } from './db'
+import { registerPetIpc, getPetWindow, applyClickThrough } from './petWindow'
+
+/** 安全获取宠物窗口（可能尚未创建） */
+function getPetWindowSafe() {
+  try { return getPetWindow() } catch { return null }
+}
+
+interface IpcDeps {
+  getMainWindow: () => BrowserWindow | null
+  quitApp: () => void
+}
+
+/** 由 URL 生成稳定曲 ID */
+function trackId(key: string): string {
+  return createHash('sha1').update(key).digest('hex').slice(0, 12)
+}
+
+export function registerIpc(deps: IpcDeps): void {
+  const downloader = new Downloader(musicDir())
+  registerPetIpc()
+  let animPaused = false
+
+  // —— 宠物右键菜单 / 换肤 / 切换 / 喂水 / 迷你面板 ——
+  const sendToPet = (channel: string, detail?: unknown) => {
+    const pet = getPetWindowSafe()
+    pet?.webContents.send(channel, detail)
+  }
+
+  ipcMain.on(IPC.PET_CONTEXT_MENU, () => {
+    const template: Electron.MenuItemConstructorOptions[] = [
+      {
+        label: '切换宠物',
+        submenu: [
+          { label: '🌿 绿萝叶灵', click: () => sendToPet('pet:switch', 'leaf_sprite') },
+          { label: '🌻 向日葵团子', click: () => sendToPet('pet:switch', 'flower_bud') },
+          { label: '🌲 松树苗苗', click: () => sendToPet('pet:switch', 'sapling') },
+          { label: '🍄 发光蘑菇崽', click: () => sendToPet('pet:switch', 'mushroom') }
+        ]
+      },
+      {
+        label: '换肤',
+        submenu: [
+          { label: '春芽', click: () => sendToPet('pet:skin', 'spring') },
+          { label: '夏花', click: () => sendToPet('pet:skin', 'summer') },
+          { label: '秋叶', click: () => sendToPet('pet:skin', 'autumn') },
+          { label: '冬雪', click: () => sendToPet('pet:skin', 'winter') }
+        ]
+      },
+      { label: '💧 喂水', click: () => sendToPet('pet:feed') },
+      { type: 'separator' },
+      {
+        label: '暂停/恢复动画',
+        click: () => { animPaused = !animPaused; sendToPet('pet:pause-anim', animPaused) }
+      },
+      { label: '点击穿透', type: 'checkbox', checked: true, click: (item) => applyClickThrough(item.checked) },
+      { type: 'separator' },
+      { label: '隐藏宠物', click: () => getPetWindowSafe()?.hide() }
+    ]
+    const menu = Menu.buildFromTemplate(template)
+    const pet = getPetWindowSafe()
+    if (pet) menu.popup({ window: pet })
+  })
+
+  ipcMain.on(IPC.PET_MINI_PANEL, () => {
+    // 双击宠物：显示主窗口并聚焦（迷你面板即主窗口底部播放条）
+    const win = deps.getMainWindow()
+    win?.show()
+    win?.focus()
+  })
+
+  ipcMain.on(IPC.PET_SET_CLICKTHROUGH, (_e, enabled: boolean) => {
+    const pet = getPetWindowSafe()
+    pet?.setIgnoreMouseEvents(enabled, { forward: true })
+  })
+
+  // —— 曲库 ——
+  ipcMain.handle(IPC.LIBRARY_LIST, () => listTracks())
+
+  ipcMain.handle(IPC.LIBRARY_REMOVE, (_e, id: string) => {
+    removeTrack(id)
+    broadcast(deps, IPC.LIBRARY_CHANGED)
+    return true
+  })
+
+  ipcMain.handle(IPC.LIBRARY_IMPORT_FOLDER, async () => {
+    const res = await dialog.showOpenDialog({ properties: ['openDirectory'] })
+    if (res.canceled || !res.filePaths[0]) return 0
+    const dir = res.filePaths[0]
+    const files = fs.readdirSync(dir).filter((f) => /\.(mp3|flac|wav|ogg)$/i.test(f))
+    let count = 0
+    for (const f of files) {
+      const fp = path.join(dir, f)
+      const st = fs.statSync(fp)
+      const id = trackId(`local:${fp}`)
+      const base = {
+        id,
+        title: f.replace(/\.[^.]+$/, ''),
+        artist: '本地导入',
+        instrument: 'other' as Instrument,
+        filePath: fp,
+        mime: f.toLowerCase().endsWith('.flac') ? 'audio/flac' : 'audio/mpeg',
+        size: st.size,
+        source: 'local',
+        sourceUrl: '',
+        license: '用户自有',
+        addedAt: Date.now()
+      }
+      // 本地文件也跑一次特征分析（有缓存则跳过）
+      const key = makeFileKey(fp)
+      const cached = getCachedFeatures(key)
+      const baseScore = {
+        total: 7, tier: 'backup' as const, mood: ['平和'], instruments: [], scenes: ['日常陪伴'], reasons: ['本地导入，未做元数据筛选']
+      }
+      const score = await analyzeAndRescore(fp, baseScore, key)
+      upsertTrack({ ...base, score })
+      count++
+    }
+    broadcast(deps, IPC.LIBRARY_CHANGED)
+    return count
+  })
+
+  // —— 搜索（元数据初筛）——
+  ipcMain.handle(IPC.SEARCH, async (_e, keyword: string, instrument: Instrument | 'all') => {
+    return searchAll(keyword, instrument)
+  })
+
+  // —— 下载 + 本地分析 + 入库 ——
+  ipcMain.handle(
+    IPC.DOWNLOAD_START,
+    async (event, result: SearchResult): Promise<{ ok: boolean; track?: Track; message?: string }> => {
+      const emit = (p: DownloadProgress) => event.sender.send(IPC.DOWNLOAD_PROGRESS, p)
+      try {
+        const { filePath } = await downloader.download(result, emit)
+
+        // 元数据初筛的分数作为基线
+        const baseScore = result.score ?? {
+          total: 6, tier: 'backup' as const, mood: ['平和'], instruments: [], scenes: ['日常陪伴'], reasons: []
+        }
+
+        // 本地真实特征二次评分（温馨舒适度）
+        const score = await analyzeAndRescore(filePath, baseScore, makeFileKey(filePath))
+
+        const st = fs.statSync(filePath)
+        const track: Track = {
+          id: trackId(result.key),
+          title: result.title,
+          artist: result.artist,
+          instrument: result.instrument,
+          filePath,
+          mime: result.mime,
+          size: st.size || result.size,
+          source: result.source,
+          sourceUrl: result.sourceUrl,
+          license: result.license,
+          addedAt: Date.now(),
+          score
+        }
+        upsertTrack(track)
+        broadcast(deps, IPC.LIBRARY_CHANGED)
+        return { ok: true, track }
+      } catch (err) {
+        return {
+          ok: false,
+          message: err instanceof Error ? err.message : String(err)
+        }
+      }
+    }
+  )
+
+  ipcMain.on(IPC.DOWNLOAD_CANCEL, (_e, key: string) => downloader.cancel(key))
+
+  // —— 应用窗口控制 ——
+  ipcMain.on(IPC.APP_MINIMIZE, () => deps.getMainWindow()?.minimize())
+  ipcMain.on(IPC.APP_CLOSE_TO_TRAY, () => deps.getMainWindow()?.hide())
+  ipcMain.on(IPC.APP_QUIT, () => deps.quitApp())
+  ipcMain.handle(IPC.APP_GET_PATHS, () => ({
+    data: path.dirname(musicDir()),
+    music: musicDir()
+  }))
+
+  // —— 播放器状态：主窗口 → 主进程 → 宠物窗口（驱动宠物心情动画）——
+  ipcMain.on(IPC.PET_PLAYER_STATE, (_e, state: unknown) => {
+    const pet = getPetWindowSafe()
+    pet?.webContents.send(IPC.PET_PLAYER_STATE, state)
+  })
+
+  // —— 外链用系统浏览器打开（署名/授权页）——
+  ipcMain.on('shell:open-external', (_e, url: string) => {
+    if (/^https?:\/\//.test(url)) shell.openExternal(url)
+  })
+}
+
+/** 向所有渲染进程广播事件 */
+function broadcast(deps: IpcDeps, channel: string, ...args: unknown[]): void {
+  deps.getMainWindow()?.webContents.send(channel, ...args)
+}

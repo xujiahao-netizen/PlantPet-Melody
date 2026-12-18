@@ -1,0 +1,10 @@
+node_modules/
+dist/
+dist-electron/
+release/
+app-data/
+__pycache__/
+*.pyc
+*.log
+.DS_Store
+.vscode/
