@@ -86,7 +86,8 @@ export class ParticlePool {
     if (!p) return null
     Object.assign(p, makeParticle(), { active: true, kind, mode, color })
     p.size = size ?? defaultSize(kind)
-    p.glow = kind === 'glow' || kind === 'trail' ? 14 : 6
+    // 发光大幅收敛：柔光微粒而非高亮闪光，避免晃眼
+    p.glow = kind === 'glow' || kind === 'trail' ? 5 : 2
     p.gravity = defaultGravity(mode)
     return p
   }
@@ -215,13 +216,14 @@ export class ParticlePool {
     for (const p of this.pool) {
       if (!p.active) continue
       const ratio = p.life / p.maxLife
-      const alpha = Math.min(1, ratio * 2.2)
+      // 淡入淡出更柔和：整体透明度降低，粒子像细小的微尘
+      const alpha = Math.min(0.72, ratio * 1.8) * (ratio < 0.15 ? ratio / 0.15 : 1)
       ctx.save()
       ctx.globalAlpha = alpha
 
       if (p.kind === 'ring') {
         ctx.strokeStyle = p.color
-        ctx.lineWidth = 2 * ratio
+        ctx.lineWidth = 1.6 * ratio
         ctx.shadowColor = p.color
         ctx.shadowBlur = p.glow
         ctx.beginPath()
@@ -229,8 +231,10 @@ export class ParticlePool {
         ctx.stroke()
       } else if (p.kind === 'glow' || p.kind === 'trail' || p.kind === 'bubble') {
         const r = p.size * (p.kind === 'trail' ? ratio : 1)
+        // 柔光：中心透明度压低，用更宽的渐隐，营造柔雾而非亮点
         const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r)
-        g.addColorStop(0, p.color)
+        g.addColorStop(0, hexAlphaSoft(p.color, 0.5))
+        g.addColorStop(0.55, hexAlphaSoft(p.color, 0.16))
         g.addColorStop(1, 'rgba(255,255,255,0)')
         ctx.fillStyle = g
         ctx.beginPath()
@@ -254,4 +258,15 @@ export class ParticlePool {
   get activeCount(): number {
     return this.pool.filter((p) => p.active).length
   }
+}
+
+/** 把 #RRGGBB 转成 rgba 并套用透明度（供柔光粒子使用，避免引入额外依赖） */
+function hexAlphaSoft(hex: string, alpha: number): string {
+  const h = (hex || '#FFFFFF').replace('#', '')
+  const full = h.length === 3 ? h.split('').map((c) => c + c).join('') : h
+  const r = parseInt(full.slice(0, 2), 16) || 0
+  const g = parseInt(full.slice(2, 4), 16) || 0
+  const b = parseInt(full.slice(4, 6), 16) || 0
+  const a = Math.max(0, Math.min(1, alpha))
+  return `rgba(${r},${g},${b},${a})`
 }

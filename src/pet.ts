@@ -111,35 +111,35 @@ interface SpeciesInfo {
 const SPECIES_INFO: SpeciesInfo[] = [
   {
     id: 'leaf_sprite', name: '绿萝叶灵', species: 'leaf',
-    palette: { body: '#8FC08A', bodyLight: '#BFE0B0', bodyDark: '#5E9660', cheek: '#F3B8AE', eye: '#3B4A3A', glow: '#DFF6C8' }
+    palette: { body: '#8FC08A', bodyLight: '#BFE0B0', bodyDark: '#5E9660', ink: '#4E7A50', cheek: '#F3B8AE', eye: '#3B4A3A', glow: '#DFF6C8' }
   },
   {
     id: 'flower_bud', name: '向日葵团子', species: 'flower',
-    palette: { body: '#F4C86A', bodyLight: '#FFE3A3', bodyDark: '#D9A23E', cheek: '#F1A79C', eye: '#4A3B2A', glow: '#FFF3C4' }
+    palette: { body: '#F4C86A', bodyLight: '#FFE3A3', bodyDark: '#D9A23E', ink: '#B9832E', cheek: '#F1A79C', eye: '#4A3B2A', glow: '#FFF3C4' }
   },
   {
     id: 'sapling', name: '松树苗苗', species: 'sapling',
-    palette: { body: '#7FB583', bodyLight: '#A9D6A6', bodyDark: '#4E8557', cheek: '#F0B5AA', eye: '#37452F', glow: '#D6F0D2' }
+    palette: { body: '#7FB583', bodyLight: '#A9D6A6', bodyDark: '#4E8557', ink: '#3E6B47', cheek: '#F0B5AA', eye: '#37452F', glow: '#D6F0D2' }
   },
   {
     id: 'mushroom', name: '发光蘑菇崽', species: 'mushroom',
-    palette: { body: '#E8928C', bodyLight: '#F7C1B8', bodyDark: '#C46E6C', cheek: '#F6B4AB', eye: '#4A3230', glow: '#FFE9A8' }
+    palette: { body: '#E8928C', bodyLight: '#F7C1B8', bodyDark: '#C46E6C', ink: '#A85A58', cheek: '#F6B4AB', eye: '#4A3230', glow: '#FFE9A8' }
   },
   {
     id: 'sprout', name: '小豆芽', species: 'sprout',
-    palette: { body: '#CFE2A4', bodyLight: '#E4EFC4', bodyDark: '#8EAE63', cheek: '#F4B8AE', eye: '#44502F', glow: '#F2F9D8' }
+    palette: { body: '#CFE2A4', bodyLight: '#E4EFC4', bodyDark: '#8EAE63', ink: '#718C4D', cheek: '#F4B8AE', eye: '#44502F', glow: '#F2F9D8' }
   },
   {
     id: 'berry', name: '小莓果', species: 'berry',
-    palette: { body: '#F0707E', bodyLight: '#FFB3B8', bodyDark: '#C94F63', cheek: '#FFC2C0', eye: '#4A2A30', glow: '#FFE0E4' }
+    palette: { body: '#F0707E', bodyLight: '#FFB3B8', bodyDark: '#C94F63', ink: '#A83C4E', cheek: '#FFC2C0', eye: '#4A2A30', glow: '#FFE0E4' }
   },
   {
     id: 'clover', name: '四叶草', species: 'clover',
-    palette: { body: '#63AD7F', bodyLight: '#B7E4B0', bodyDark: '#3F7A55', cheek: '#F5B3AE', eye: '#2F4A3A', glow: '#DCF6D2' }
+    palette: { body: '#63AD7F', bodyLight: '#B7E4B0', bodyDark: '#3F7A55', ink: '#2F5E40', cheek: '#F5B3AE', eye: '#2F4A3A', glow: '#DCF6D2' }
   },
   {
     id: 'cactus', name: '仙人掌宝宝', species: 'cactus',
-    palette: { body: '#6FB8A2', bodyLight: '#B9E8D6', bodyDark: '#3F8676', cheek: '#F3B0A6', eye: '#2F4A44', glow: '#DFF8EC' }
+    palette: { body: '#6FB8A2', bodyLight: '#B9E8D6', bodyDark: '#3F8676', ink: '#2F6B5D', cheek: '#F3B0A6', eye: '#2F4A44', glow: '#DFF8EC' }
   }
 ]
 
@@ -915,54 +915,52 @@ function updateAmbient(now: number): void {
     const fx = SPECIES_FX[p.def.species]
     const size = fx.size * (0.72 + 0.42 * s)
 
-    // 每只小家伙身边缓慢旋转的柔光孢子：不管什么物种都"住在光里"
+    // 每只小家伙身边缓慢旋转的柔光孢子：稀疏、柔和，不抢戏
     if (now >= p.orbitAt && !p.dragging) {
-      p.orbitAt = now + 620 + Math.random() * 520
+      p.orbitAt = now + 1600 + Math.random() * 900
       const glowColor = p.def.palette.glow || '#FFF0A8'
-      const orbitR = (25 + Math.random() * 13) * s + 8
-      // 每次发射 2 颗，让环绕更饱满
-      particles.emitOrbit(p.x, p.y - p.lift - 46 * s, glowColor, 2, orbitR, 9 * (0.72 + 0.42 * s))
-      particles.emitOrbit(p.x, p.y - p.lift - 46 * s, glowColor, 1, orbitR * 1.28, 7 * (0.72 + 0.42 * s))
+      const orbitR = (26 + Math.random() * 12) * s + 8
+      particles.emitOrbit(p.x, p.y - p.lift - 46 * s, glowColor, 1, orbitR, 7 * (0.72 + 0.42 * s))
     }
 
     if (now >= p.fxAt && !p.dragging) {
-      p.fxAt = now + fx.interval * (0.6 + Math.random() * 0.45)
+      p.fxAt = now + fx.interval * (1.1 + Math.random() * 0.7)
       if (fx.mode === 'orbit') {
-        particles.emitOrbit(p.x, p.y - p.lift - fx.height * s, fx.color, 2, (34 + Math.random() * 16) * s + 6, size)
+        particles.emitOrbit(p.x, p.y - p.lift - fx.height * s, fx.color, 1, (34 + Math.random() * 14) * s + 6, size)
       } else {
         const x = p.x + (Math.random() - 0.5) * 2 * fx.spread * s
         const y = p.y - p.lift - fx.height * s - Math.random() * 14 * s
-        particles.emit(fx.kind, x, y, p.big ? 3 : 2, fx.color, fx.mode, size)
+        particles.emit(fx.kind, x, y, 1, fx.color, fx.mode, size)
       }
     }
 
-    // 被鼠标关注时不停冒小星光
+    // 被鼠标关注时轻轻冒出小星光
     if (p.hover && !p.dragging && now >= p.hoverFxAt) {
-      p.hoverFxAt = now + 230 + Math.random() * 170
-      const hx = p.x + (Math.random() - 0.5) * 70 * s
-      const hy = p.y - p.lift - (52 + Math.random() * 34) * s
+      p.hoverFxAt = now + 480 + Math.random() * 260
+      const hx = p.x + (Math.random() - 0.5) * 60 * s
+      const hy = p.y - p.lift - (50 + Math.random() * 30) * s
       particles.emit('sparkle', hx, hy, 1, '#FFF3C4', 'hover', size)
     }
 
     // 打瞌睡：头顶慢悠悠飘 Zzz
     if (p.sleepT > 38 && !p.hover && now >= p.zzzAt) {
-      p.zzzAt = now + 1700 + Math.random() * 700
+      p.zzzAt = now + 2400 + Math.random() * 1000
       particles.emit('zzz', p.x + 24 * s, p.y - p.lift - 92 * s, 1, '#B9C8D6', 'float', 11 * (0.72 + 0.4 * s))
     }
   }
 
-  // 常驻柔光孢子：让花园像"住在光里"
-  if (now - lastGlowAt > 2100) {
+  // 常驻柔光孢子：偶尔一两颗，营造"住在光里"的宁静感
+  if (now - lastGlowAt > 3200) {
     lastGlowAt = now
     particles.emitAmbient('glow', 24 + Math.random() * (W - 48), H * (0.28 + Math.random() * 0.52), '#E8F6D8')
   }
   // 随机一只小家伙身边冒一颗小星星
-  if (now - lastSparkAt > 3200) {
+  if (now - lastSparkAt > 4600) {
     lastSparkAt = now
     const list = sortedPets()
     const p = list[Math.floor(Math.random() * list.length)]
     if (p && !p.dragging) {
-      particles.emit('sparkle', p.x + (Math.random() - 0.5) * 50 * p.scale, p.y - p.lift - (64 + Math.random() * 26) * p.scale, 2, '#FFF3C4', 'hover', 10 * (0.7 + 0.4 * p.scale))
+      particles.emit('sparkle', p.x + (Math.random() - 0.5) * 50 * p.scale, p.y - p.lift - (64 + Math.random() * 26) * p.scale, 1, '#FFF3C4', 'hover', 9 * (0.7 + 0.4 * p.scale))
     }
   }
   // 高治愈音乐：音符从随机一只头顶飘出

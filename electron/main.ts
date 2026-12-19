@@ -13,6 +13,15 @@ import { registerIpc } from './ipc'
 import { createPetWindow, togglePet } from './petWindow'
 import { initDatabase, listTracks, seedBuiltinMusic } from './db'
 
+// 全局异常兜底：把启动期未捕获错误写入日志文件，便于排查"启动即退"
+function logToFile(msg: string): void {
+  try {
+    fs.appendFileSync(path.join(app.getPath('userData'), 'crash.log'), `[${new Date().toISOString()}] ${msg}\n`)
+  } catch { /* ignore */ }
+}
+process.on('uncaughtException', (err) => logToFile('uncaughtException: ' + (err?.stack || err)))
+process.on('unhandledRejection', (err) => logToFile('unhandledRejection: ' + String(err)))
+
 // 自定义协议必须在 app ready 之前声明特权：standard 让 URL 正常解析宿主/路径，
 // stream 允许 <audio> 以流式（含 Range 分片）加载本地音频，secure 避免被当作不安全源。
 protocol.registerSchemesAsPrivileged([
@@ -140,12 +149,15 @@ function quitApp(): void {
 
 // 单实例锁：避免多开导致曲库写冲突
 const gotLock = app.requestSingleInstanceLock()
+logToFile(`gotLock=${gotLock}, packaged=${app.isPackaged}`)
 if (!gotLock) {
+  logToFile('未获取单实例锁，退出')
   app.quit()
 } else {
   app.on('second-instance', () => mainWindow?.show())
 
   app.whenReady().then(async () => {
+    console.log('[main] app ready')
     // sql.js 需加载 wasm，先初始化数据库再注册依赖它的 IPC
     await initDatabase()
     // 首次启动（或曲单升级）时把随应用预装的原创治愈曲单导入曲库
@@ -158,9 +170,12 @@ if (!gotLock) {
     createMainWindow()
     createPetWindow()
     createTray()
+    console.log('[main] 窗口已创建')
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createMainWindow()
     })
+  }).catch((err) => {
+    console.error('[main] 启动失败:', err)
   })
 }
