@@ -19,7 +19,16 @@ export default defineConfig({
           options.startup()
         },
         vite: {
-          build: { outDir: 'dist-electron', emptyOutDir: false }
+          build: {
+            outDir: 'dist-electron',
+            emptyOutDir: false,
+            rollupOptions: {
+              // sql.js 内部有 `module = undefined`（绕过 emcc 的 module.exports 赋值），
+              // 被打包器改写成 CommonJS 包装参数后会产生 undefined.exports 崩溃。
+              // 外部化后由 Electron 运行时从 node_modules 原样加载。
+              external: ['sql.js']
+            }
+          }
         }
       },
       {
