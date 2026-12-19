@@ -21,12 +21,32 @@ import { searchAll } from './sources'
 import { Downloader } from './downloader'
 import { analyzeAndRescore, makeFileKey } from './featureAnalyzer'
 import { getCachedFeatures, listTracks, musicDir, removeTrack, upsertTrack } from './db'
-import { registerPetIpc, getPetWindow, applyClickThrough } from './petWindow'
+import {
+  registerPetIpc,
+  getPetWindow,
+  applyClickThrough,
+  isClickThrough,
+  openSoloWindow,
+  getSoloWindows,
+  type SoloSpec
+} from './petWindow'
 
 /** 安全获取宠物窗口（可能尚未创建） */
 function getPetWindowSafe() {
   try { return getPetWindow() } catch { return null }
 }
+
+/** 右键菜单里"单独拿出来养"的物种目录（与 PetConfig.json 的 8 个物种一致） */
+const SOLO_CATALOG: Array<{ id: string; species: string; name: string; label: string; big: boolean }> = [
+  { id: 'leaf_sprite', species: 'leaf', name: '绿萝叶灵', label: '🌿 绿萝叶灵', big: true },
+  { id: 'flower_bud', species: 'flower', name: '向日葵团子', label: '🌻 向日葵团子', big: true },
+  { id: 'sapling', species: 'sapling', name: '松树苗苗', label: '🌲 松树苗苗', big: true },
+  { id: 'mushroom', species: 'mushroom', name: '发光蘑菇崽', label: '🍄 发光蘑菇崽', big: true },
+  { id: 'sprout', species: 'sprout', name: '小豆芽', label: '🌱 小豆芽', big: false },
+  { id: 'berry', species: 'berry', name: '小莓果', label: '🍓 小莓果', big: false },
+  { id: 'clover', species: 'clover', name: '四叶草', label: '🍀 四叶草', big: false },
+  { id: 'cactus', species: 'cactus', name: '仙人掌宝宝', label: '🌵 仙人掌宝宝', big: false }
+]
 
 interface IpcDeps {
   getMainWindow: () => BrowserWindow | null
@@ -40,17 +60,81 @@ function trackId(key: string): string {
 
 export function registerIpc(deps: IpcDeps): void {
   const downloader = new Downloader(musicDir())
-  registerPetIpc()
   let animPaused = false
+  let lastPlayerState: unknown = null
+  let currentSkin = 'spring'
+  registerPetIpc({
+    getPlayerState: () => lastPlayerState,
+    getSkin: () => currentSkin,
+    isPaused: () => animPaused
+  })
 
-  // —— 宠物右键菜单 / 换肤 / 切换 / 喂水 / 迷你面板 ——
+  // —— 宠物右键菜单 / 换肤 / 切换 / 喂水 / 单独拿出来养 / 迷你面板 ——
   const sendToPet = (channel: string, detail?: unknown) => {
     const pet = getPetWindowSafe()
     pet?.webContents.send(channel, detail)
   }
 
-  ipcMain.on(IPC.PET_CONTEXT_MENU, () => {
+  /** 同步"暂停/恢复动画"到花园与所有单宠小窗 */
+  const setAnimPaused = (paused: boolean) => {
+    animPaused = paused
+    sendToPet('pet:pause-anim', animPaused)
+    for (const w of getSoloWindows()) {
+      if (!w.isDestroyed()) w.webContents.send('pet:pause-anim', animPaused)
+    }
+  }
+
+  ipcMain.on(IPC.PET_CONTEXT_MENU, (e, raw: unknown) => {
+    const win = BrowserWindow.fromWebContents(e.sender)
+    if (!win || win.isDestroyed()) return
+    const payload = (raw && typeof raw === 'object' ? raw : {}) as Partial<SoloSpec> & { solo?: boolean }
+
+    // —— 单宠小窗的右键菜单 ——
+    if (payload.solo) {
+      const template: Electron.MenuItemConstructorOptions[] = [
+        { label: '🏡 放回花园', click: () => win.close() },
+        { label: '✨ 打个招呼', click: () => win.webContents.send('pet:switch', 'all') },
+        { label: '💧 喂水', click: () => win.webContents.send('pet:feed') },
+        { type: 'separator' },
+        { label: '暂停/恢复动画', click: () => setAnimPaused(!animPaused) }
+      ]
+      Menu.buildFromTemplate(template).popup({ window: win })
+      return
+    }
+
+    const thisPet: SoloSpec | null = payload.id && payload.species
+      ? {
+          key: payload.key || payload.id,
+          id: payload.id,
+          species: payload.species,
+          name: payload.name,
+          big: payload.big,
+          variant: payload.variant,
+          scale: payload.scale,
+          palette: payload.palette
+        }
+      : null
+
     const template: Electron.MenuItemConstructorOptions[] = [
+      // —— 单独拿出来养 ——
+      ...(thisPet
+        ? [{ label: `🪄 把「${thisPet.name ?? '这只'}」单独拿出来`, click: () => openSoloWindow(thisPet) } as Electron.MenuItemConstructorOptions]
+        : []),
+      {
+        label: '🪄 单独拿出来养',
+        submenu: SOLO_CATALOG.map((c, i) => ({
+          label: c.label,
+          click: () => openSoloWindow({
+            key: c.id,
+            id: c.id,
+            species: c.species,
+            name: c.name,
+            big: c.big,
+            variant: i
+          })
+        }))
+      },
+      { type: 'separator' },
       {
         label: '打个招呼',
         submenu: [
@@ -70,25 +154,23 @@ export function registerIpc(deps: IpcDeps): void {
       {
         label: '换肤',
         submenu: [
-          { label: '春芽', click: () => sendToPet('pet:skin', 'spring') },
-          { label: '夏花', click: () => sendToPet('pet:skin', 'summer') },
-          { label: '秋叶', click: () => sendToPet('pet:skin', 'autumn') },
-          { label: '冬雪', click: () => sendToPet('pet:skin', 'winter') }
+          { label: '春芽', click: () => { currentSkin = 'spring'; sendToPet('pet:skin', 'spring') } },
+          { label: '夏花', click: () => { currentSkin = 'summer'; sendToPet('pet:skin', 'summer') } },
+          { label: '秋叶', click: () => { currentSkin = 'autumn'; sendToPet('pet:skin', 'autumn') } },
+          { label: '冬雪', click: () => { currentSkin = 'winter'; sendToPet('pet:skin', 'winter') } }
         ]
       },
       { label: '💧 喂水', click: () => sendToPet('pet:feed') },
       { type: 'separator' },
       {
         label: '暂停/恢复动画',
-        click: () => { animPaused = !animPaused; sendToPet('pet:pause-anim', animPaused) }
+        click: () => setAnimPaused(!animPaused)
       },
-      { label: '点击穿透', type: 'checkbox', checked: true, click: (item) => applyClickThrough(item.checked) },
+      { label: '点击穿透', type: 'checkbox', checked: isClickThrough(), click: (item) => applyClickThrough(item.checked) },
       { type: 'separator' },
       { label: '隐藏宠物', click: () => getPetWindowSafe()?.hide() }
     ]
-    const menu = Menu.buildFromTemplate(template)
-    const pet = getPetWindowSafe()
-    if (pet) menu.popup({ window: pet })
+    Menu.buildFromTemplate(template).popup({ window: win })
   })
 
   ipcMain.on(IPC.PET_MINI_PANEL, () => {
@@ -208,10 +290,14 @@ export function registerIpc(deps: IpcDeps): void {
     music: musicDir()
   }))
 
-  // —— 播放器状态：主窗口 → 主进程 → 宠物窗口（驱动宠物心情动画）——
+  // —— 播放器状态：主窗口 → 主进程 → 花园窗口 + 所有单宠小窗（驱动宠物心情动画）——
   ipcMain.on(IPC.PET_PLAYER_STATE, (_e, state: unknown) => {
+    lastPlayerState = state
     const pet = getPetWindowSafe()
     pet?.webContents.send(IPC.PET_PLAYER_STATE, state)
+    for (const w of getSoloWindows()) {
+      if (!w.isDestroyed()) w.webContents.send(IPC.PET_PLAYER_STATE, state)
+    }
   })
 
   // —— 外链用系统浏览器打开（署名/授权页）——

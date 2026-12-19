@@ -28,8 +28,9 @@ export interface PlantPetApi {
   petHide(): void
   emitPlayerState(s: unknown): void
   onPetPlayerState(cb: (s: unknown) => void): () => void
-  showContextMenu(): void
+  showContextMenu(payload?: unknown): void
   showMiniPanel(): void
+  openSolo(spec: unknown): void
   onPetCommand(cmd: string, cb: (detail: unknown) => void): () => void
 
   // 应用
@@ -70,8 +71,9 @@ const api: PlantPetApi = {
     ipcRenderer.on(IPC.PET_PLAYER_STATE, fn)
     return () => ipcRenderer.removeListener(IPC.PET_PLAYER_STATE, fn)
   },
-  showContextMenu: () => ipcRenderer.send(IPC.PET_CONTEXT_MENU),
+  showContextMenu: (payload) => ipcRenderer.send(IPC.PET_CONTEXT_MENU, payload),
   showMiniPanel: () => ipcRenderer.send(IPC.PET_MINI_PANEL),
+  openSolo: (spec) => ipcRenderer.send(IPC.PET_SOLO, spec),
   onPetCommand: (cmd, cb) => {
     const fn = (_e: unknown, detail: unknown) => cb(detail)
     ipcRenderer.on(cmd, fn)

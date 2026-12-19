@@ -202,8 +202,11 @@ export const IPC = {
   PET_MINI_PANEL: 'pet:mini-panel',
   PET_SWITCH: 'pet:switch',
   PET_SHUFFLE: 'pet:shuffle',
-  PET_SKIN: 'pet:skin',
-  PET_FEED: 'pet:feed',
+  PET_SOLO: 'pet:solo',
+  /** 主进程 → 花园：某只小家伙被单独拿出去养了（key）/ 放回花园了（key） */
+  PET_SOLO_OUT: 'pet:solo-out',
+  PET_SOLO_CLOSED: 'pet:solo-closed',
+  PET_SKIN: 'pet:skin',  PET_FEED: 'pet:feed',
   PET_PAUSE_ANIM: 'pet:pause-anim',
   PET_STATE: 'pet:state',
 

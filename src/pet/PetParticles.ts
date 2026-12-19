@@ -91,11 +91,20 @@ export class ParticlePool {
     return p
   }
 
-  /** 通用发射 */
-  emit(kind: ParticleKind, x: number, y: number, count = 6, color = '#F3B8AE', mode: MotionMode = 'burst'): void {
+  /** 通用发射（size 可选：按宠物体型/品种缩放粒子大小，不传则用类型默认值） */
+  emit(
+    kind: ParticleKind,
+    x: number,
+    y: number,
+    count = 6,
+    color = '#F3B8AE',
+    mode: MotionMode = 'burst',
+    size?: number,
+    radius?: number
+  ): void {
     let spawned = 0
     for (let i = 0; i < count; i++) {
-      const p = this.spawn(kind, mode, color)
+      const p = this.spawn(kind, mode, color, size)
       if (!p) break
       p.x = x + (Math.random() - 0.5) * 16
       p.y = y + (Math.random() - 0.5) * 10
@@ -132,7 +141,7 @@ export class ParticlePool {
           p.maxLife = p.life = 120 + Math.random() * 90
           p.rot = Math.random() * Math.PI * 2
           p.phase = 0.02 + Math.random() * 0.015
-          p.radius = 30 + Math.random() * 20
+          p.radius = radius ?? (30 + Math.random() * 20)
           p.cx = x; p.cy = y
           break
         }
@@ -153,9 +162,9 @@ export class ParticlePool {
     this.emit('ring', x, y, 1, color, 'ring')
   }
 
-  /** 环绕光点：宠物周围缓慢旋转的发光孢子 */
-  emitOrbit(x: number, y: number, color = '#DFF6C8', count = 3): void {
-    this.emit('glow', x, y, count, color, 'orbit')
+  /** 环绕光点：宠物周围缓慢旋转的发光孢子（radius/size 可按宠物体型缩放） */
+  emitOrbit(x: number, y: number, color = '#DFF6C8', count = 3, radius?: number, size?: number): void {
+    this.emit('glow', x, y, count, color, 'orbit', size, radius)
   }
 
   /** 环境粒子：持续飘落的光点/落叶 */

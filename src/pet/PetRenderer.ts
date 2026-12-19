@@ -73,12 +73,16 @@ export class PetRenderer {
   private skinTint = '#FFFFFF'
   private skinAccent = '#F7B7C4'
   private ground: HTMLCanvasElement | null = null
+  /** 画布超采样倍率（ctx 当前变换的缩放系数）：离屏草地缓存也按同样倍率绘制，保证不发糊 */
+  private ss = 1
 
   constructor(ctx: CanvasRenderingContext2D, width: number, height: number, cfg: PetConfig) {
     this.ctx = ctx
     this.w = width
     this.h = height
     this.cfg = cfg
+    const m = ctx.getTransform ? ctx.getTransform() : null
+    this.ss = Math.max(1, m && m.a ? m.a : 1)
     if (cfg.skins[0]) {
       this.skinTint = cfg.skins[0].palette.tint
       this.skinAccent = cfg.skins[0].palette.accent
@@ -98,8 +102,15 @@ export class PetRenderer {
   draw(pets: PetDraw[], env: GardenEnv): void {
     const ctx = this.ctx
     ctx.clearRect(0, 0, this.w, this.h)
-    ctx.drawImage(this.ensureGround(), 0, 0)
+    ctx.drawImage(this.ensureGround(), 0, 0, this.w, this.h)
     for (const pet of pets) this.drawPet(pet, env)
+  }
+
+  /** 单宠模式：透明背景上只画一只（无草地），用于"单独拿出来用"的独立小窗 */
+  drawSolo(pet: PetDraw, env: GardenEnv): void {
+    const ctx = this.ctx
+    ctx.clearRect(0, 0, this.w, this.h)
+    this.drawPet(pet, env)
   }
 
   // -------------------------------------------------------------------------
@@ -110,9 +121,12 @@ export class PetRenderer {
     const W = this.w
     const H = this.h
     const c = document.createElement('canvas')
-    c.width = W
-    c.height = H
+    // 草地缓存按超采样倍率绘制，避免被主画布放大后线条发虚
+    const ss = this.ss
+    c.width = Math.round(W * ss)
+    c.height = Math.round(H * ss)
     const g = c.getContext('2d')!
+    g.setTransform(ss, 0, 0, ss, 0, 0)
     const accent = this.skinAccent
     const tint = this.skinTint
 
@@ -265,17 +279,17 @@ export class PetRenderer {
     ctx.scale(1, 0.30)
     const shR = 46 * s * shScale
     const shGrad = ctx.createRadialGradient(0, 0, shR * 0.2, 0, 0, shR)
-    shGrad.addColorStop(0, `rgba(48, 70, 44, ${0.22 * shAlpha})`)
-    shGrad.addColorStop(0.65, `rgba(48, 70, 44, ${0.09 * shAlpha})`)
-    shGrad.addColorStop(1, 'rgba(48, 70, 44, 0)')
+    shGrad.addColorStop(0, `rgba(40, 62, 36, ${0.30 * shAlpha})`)
+    shGrad.addColorStop(0.65, `rgba(40, 62, 36, ${0.13 * shAlpha})`)
+    shGrad.addColorStop(1, 'rgba(40, 62, 36, 0)')
     ctx.fillStyle = shGrad
     ctx.beginPath()
     ctx.arc(0, 0, shR, 0, TAU)
     ctx.fill()
     const contactR = 26 * s * (1 - 0.2 * liftRatio)
     const contactGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, contactR)
-    contactGrad.addColorStop(0, `rgba(36, 54, 34, ${0.34 * shAlpha})`)
-    contactGrad.addColorStop(1, 'rgba(36, 54, 34, 0)')
+    contactGrad.addColorStop(0, `rgba(30, 48, 28, ${0.46 * shAlpha})`)
+    contactGrad.addColorStop(1, 'rgba(30, 48, 28, 0)')
     ctx.fillStyle = contactGrad
     ctx.beginPath()
     ctx.arc(0, 0, contactR, 0, TAU)
@@ -344,6 +358,143 @@ export class PetRenderer {
   }
 
   // -------------------------------------------------------------------------
+  // 植物拟人通用构件：二头身小可爱的身体 / 头顶嫩芽 / 叶瓣裙摆
+  // -------------------------------------------------------------------------
+  /**
+   * 画二头身小可爱的短小躯干 + 叶瓣蓬蓬裙 + 短手短脚。
+   * 头由各物种自己画（叶簇/花瓣/菌盖…），这里只画"脖子以下"。
+   * @param cx 躯干中心 x（相对宠物原点）
+   * @param top 裙腰高度（负值，向上）
+   * @param skirtR 裙摆半径
+   * @param petalCount 裙摆叶瓣数量
+   * @param leaf 叶瓣颜色
+   * @param leafDark 叶瓣描边/暗部
+   * @param topColor 上衣颜色（奶白泡泡袖）
+   * @param t 时间（摇摆）
+   */
+  private drawChibiBody(
+    cx: number, top: number, skirtR: number, petalCount: number,
+    leaf: string, leafDark: string, topColor: string, t: number
+  ): void {
+    const ctx = this.ctx
+    // 短腿（圆头小脚，穿浅色鞋）
+    ctx.fillStyle = mix(leafDark, '#8A6A3A', 0.25)
+    for (const s of [-1, 1]) {
+      ctx.beginPath()
+      ctx.ellipse(cx + s * skirtR * 0.34, -1.5, skirtR * 0.30, skirtR * 0.17, 0, 0, TAU)
+      ctx.fill()
+      ctx.fillStyle = '#FFF6EC'
+      ctx.beginPath()
+      ctx.ellipse(cx + s * skirtR * 0.36, -3.5, skirtR * 0.17, skirtR * 0.09, 0, 0, TAU)
+      ctx.fill()
+      ctx.fillStyle = mix(leafDark, '#8A6A3A', 0.25)
+    }
+    // 短手（圆头小手，从裙腰两侧伸出）
+    const armSwing = Math.sin(t * 1.7 + cx) * 0.05
+    for (const s of [-1, 1]) {
+      ctx.save()
+      ctx.translate(cx + s * skirtR * 0.88, top + skirtR * 0.28)
+      ctx.rotate(s * (0.5 + armSwing))
+      ctx.fillStyle = mix(leaf, '#FFFFFF', 0.12)
+      ctx.strokeStyle = hexAlpha(leafDark, 0.28)
+      ctx.lineWidth = 1.1
+      ctx.beginPath()
+      ctx.ellipse(s * 4, 0, skirtR * 0.34, skirtR * 0.2, 0, 0, TAU)
+      ctx.fill(); ctx.stroke()
+      ctx.restore()
+    }
+    // 叶瓣蓬蓬裙：一圈层层叠叠的叶片，越往外越翘
+    for (let i = 0; i < petalCount; i++) {
+      const a = (i / petalCount) * TAU + Math.sin(t * 1.3 + i) * 0.03
+      const spread = skirtR * (0.72 + 0.28 * Math.abs(Math.sin(a + Math.PI / 2)))
+      ctx.save()
+      ctx.translate(cx, top)
+      ctx.rotate(a)
+      const pg = ctx.createLinearGradient(0, -2, 0, skirtR)
+      pg.addColorStop(0, mix(leaf, '#FFFFFF', 0.28))
+      pg.addColorStop(0.6, leaf)
+      pg.addColorStop(1, mix(leaf, leafDark, 0.55))
+      ctx.fillStyle = pg
+      ctx.strokeStyle = hexAlpha(leafDark, 0.3)
+      ctx.lineWidth = 1.2
+      ctx.beginPath()
+      ctx.ellipse(0, skirtR * 0.52, skirtR * 0.34, skirtR * 0.62, 0, 0, TAU)
+      ctx.fill(); ctx.stroke()
+      // 叶脉
+      ctx.strokeStyle = hexAlpha(mix(leaf, '#FFFFFF', 0.4), 0.6)
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      ctx.moveTo(0, skirtR * 0.1)
+      ctx.lineTo(0, skirtR * 0.98)
+      ctx.stroke()
+      ctx.restore()
+      void spread
+    }
+    // 奶白泡泡袖上衣（花瓣形领口）
+    const bod = ctx.createLinearGradient(cx - skirtR * 0.5, top - skirtR * 0.3, cx + skirtR * 0.5, top)
+    bod.addColorStop(0, mix(topColor, '#FFFFFF', 0.25))
+    bod.addColorStop(1, topColor)
+    ctx.fillStyle = bod
+    ctx.strokeStyle = 'rgba(200, 180, 150, 0.25)'
+    ctx.lineWidth = 1.2
+    ctx.beginPath()
+    ctx.moveTo(cx - skirtR * 0.5, top + 1)
+    ctx.quadraticCurveTo(cx - skirtR * 0.46, top - skirtR * 0.28, cx, top - skirtR * 0.3)
+    ctx.quadraticCurveTo(cx + skirtR * 0.46, top - skirtR * 0.28, cx + skirtR * 0.5, top + 1)
+    ctx.quadraticCurveTo(cx, top + skirtR * 0.12, cx - skirtR * 0.5, top + 1)
+    ctx.closePath()
+    ctx.fill(); ctx.stroke()
+    // 胸前小花装饰（粉白花心）
+    ctx.save()
+    ctx.translate(cx, top - skirtR * 0.14)
+    for (let p = 0; p < 5; p++) {
+      ctx.rotate(TAU / 5)
+      ctx.fillStyle = '#F7D2D0'
+      ctx.beginPath()
+      ctx.ellipse(0, -skirtR * 0.16, skirtR * 0.09, skirtR * 0.16, 0, 0, TAU)
+      ctx.fill()
+    }
+    ctx.fillStyle = '#FFF176'
+    ctx.beginPath()
+    ctx.arc(0, 0, skirtR * 0.09, 0, TAU)
+    ctx.fill()
+    ctx.restore()
+  }
+
+  /** 头顶嫩芽：一对对称小叶 + 中间芽尖（植物拟人的标志性特征） */
+  private drawBud(cx: number, topY: number, leaf: string, leafDark: string, t: number, s: number): void {
+    const ctx = this.ctx
+    ctx.save()
+    ctx.translate(cx, topY)
+    ctx.rotate(Math.sin(t * 2.0) * 0.05)
+    // 茎
+    ctx.strokeStyle = mix(leafDark, leaf, 0.3)
+    ctx.lineWidth = 2.6 * s
+    ctx.lineCap = 'round'
+    ctx.beginPath()
+    ctx.moveTo(0, 0)
+    ctx.quadraticCurveTo(0.5, -7 * s, 0, -12 * s)
+    ctx.stroke()
+    // 两片小叶
+    for (const side of [-1, 1]) {
+      ctx.save()
+      ctx.translate(side * 5 * s, -9 * s)
+      ctx.rotate(side * 0.55)
+      const lg = ctx.createLinearGradient(0, 0, 0, -13 * s)
+      lg.addColorStop(0, mix(leaf, leafDark, 0.2))
+      lg.addColorStop(1, mix(leaf, '#FFFFFF', 0.25))
+      ctx.fillStyle = lg
+      ctx.strokeStyle = hexAlpha(leafDark, 0.3)
+      ctx.lineWidth = 1 * s
+      ctx.beginPath()
+      ctx.ellipse(0, -6 * s, 5.5 * s, 8.5 * s, side * 0.35, 0, TAU)
+      ctx.fill(); ctx.stroke()
+      ctx.restore()
+    }
+    ctx.restore()
+  }
+
+  // -------------------------------------------------------------------------
   // 球面光照叠加：让扁平色块呈现体积感
   // -------------------------------------------------------------------------
   /**
@@ -362,26 +513,65 @@ export class PetRenderer {
     ctx.beginPath()
     ctx.ellipse(cx, cy, rx, ry, 0, 0, TAU)
     ctx.clip()
-    // 主光：左上柔光
-    const hl = ctx.createRadialGradient(cx - rx * 0.42, cy - ry * 0.48, 1, cx - rx * 0.22, cy - ry * 0.22, rx * 1.35)
-    hl.addColorStop(0, `rgba(255,255,255,${0.34 * strength})`)
-    hl.addColorStop(0.45, `rgba(255,255,255,${0.10 * strength})`)
+    // —— 1. 主光（左上）：更聚拢的柔光，塑造受光面 ——
+    const hl = ctx.createRadialGradient(cx - rx * 0.44, cy - ry * 0.52, 1, cx - rx * 0.24, cy - ry * 0.24, rx * 1.30)
+    hl.addColorStop(0, `rgba(255,255,250,${0.62 * strength})`)
+    hl.addColorStop(0.42, `rgba(255,255,255,${0.18 * strength})`)
     hl.addColorStop(1, 'rgba(255,255,255,0)')
     ctx.fillStyle = hl
     ctx.fillRect(cx - rx, cy - ry, rx * 2, ry * 2)
-    // 背光面：右下渐暗
-    const sh = ctx.createLinearGradient(cx - rx * 0.3, cy - ry, cx + rx * 0.55, cy + ry)
+    // —— 2. 背光面（右下）：由亮到暗的层次更分明 ——
+    const sh = ctx.createLinearGradient(cx - rx * 0.36, cy - ry, cx + rx * 0.62, cy + ry)
     sh.addColorStop(0, hexAlpha(dark, 0))
-    sh.addColorStop(0.6, hexAlpha(dark, 0.10 * strength))
-    sh.addColorStop(1, hexAlpha(dark, 0.38 * strength))
+    sh.addColorStop(0.48, hexAlpha(dark, 0.06 * strength))
+    sh.addColorStop(0.8, hexAlpha(dark, 0.38 * strength))
+    sh.addColorStop(1, hexAlpha(dark, 0.66 * strength))
     ctx.fillStyle = sh
     ctx.fillRect(cx - rx, cy - ry, rx * 2, ry * 2)
-    // 底部反射光：草地暖光自下而上
+    // —— 3. 边缘环境遮蔽：四周向内收的暗环（底部更重），让体积"鼓"起来 ——
+    const rm = Math.min(rx, ry)
+    const edge = ctx.createRadialGradient(cx - rx * 0.12, cy - ry * 0.18, rm * 0.52, cx, cy, Math.max(rx, ry) * 1.02)
+    edge.addColorStop(0, hexAlpha(dark, 0))
+    edge.addColorStop(0.62, hexAlpha(dark, 0))
+    edge.addColorStop(0.84, hexAlpha(dark, 0.16 * strength))
+    edge.addColorStop(0.96, hexAlpha(dark, 0.36 * strength))
+    edge.addColorStop(1, hexAlpha(dark, 0.54 * strength))
+    ctx.fillStyle = edge
+    ctx.fillRect(cx - rx, cy - ry, rx * 2, ry * 2)
+    // —— 4. 底部反射光：草地暖光自下而上 ——
     const bl = ctx.createRadialGradient(cx + rx * 0.16, cy + ry * 0.95, 1, cx + rx * 0.1, cy + ry * 0.82, rx * 0.95)
-    bl.addColorStop(0, hexAlpha(light, 0.32 * strength))
+    bl.addColorStop(0, hexAlpha(light, 0.50 * strength))
+    bl.addColorStop(0.55, hexAlpha(light, 0.15 * strength))
     bl.addColorStop(1, hexAlpha(light, 0))
     ctx.fillStyle = bl
     ctx.fillRect(cx - rx, cy - ry, rx * 2, ry * 2)
+    // —— 5. 镜面高光：左上一枚倾斜的亮斑，像陶瓷/果冻玩具的光泽 ——
+    if (rm > 12) {
+      const gr = rm * 0.56
+      ctx.save()
+      ctx.translate(cx - rx * 0.44, cy - ry * 0.50)
+      ctx.rotate(-0.55)
+      ctx.scale(1, 0.56)
+      const spec = ctx.createRadialGradient(0, 0, 0, 0, 0, gr)
+      spec.addColorStop(0, `rgba(255,255,255,${0.86 * strength})`)
+      spec.addColorStop(0.28, `rgba(255,255,250,${0.46 * strength})`)
+      spec.addColorStop(0.62, `rgba(255,255,250,${0.12 * strength})`)
+      spec.addColorStop(1, 'rgba(255,255,250,0)')
+      ctx.fillStyle = spec
+      ctx.beginPath()
+      ctx.arc(0, 0, gr, 0, TAU)
+      ctx.fill()
+      ctx.restore()
+      // 右下角一点反光小弧
+      const gr2 = rm * 0.22
+      const rim = ctx.createRadialGradient(cx + rx * 0.52, cy + ry * 0.42, 0, cx + rx * 0.52, cy + ry * 0.42, gr2)
+      rim.addColorStop(0, hexAlpha(light, 0.34 * strength))
+      rim.addColorStop(1, hexAlpha(light, 0))
+      ctx.fillStyle = rim
+      ctx.beginPath()
+      ctx.arc(cx + rx * 0.52, cy + ry * 0.42, gr2, 0, TAU)
+      ctx.fill()
+    }
     ctx.restore()
   }
 
@@ -394,99 +584,109 @@ export class PetRenderer {
     cx: number, cy: number, spread: number, size: number
   ): void {
     const ctx = this.ctx
-    // 腮红
-    const blush = Math.max(0.22, f.happy) * (f.closed === 'sleep' ? 0.8 : 1)
+    // 腮红：更大的柔和红晕 + 斜线腮红，参考日系 Q 版
+    const blush = Math.max(0.25, f.happy) * (f.closed === 'sleep' ? 0.78 : 1)
     const cheekColor = C.cheek || '#F3B8AE'
     for (const side of [-1, 1]) {
-      const bx = cx + side * spread * 1.58
-      const by = cy + size * 0.95
-      const bg = ctx.createRadialGradient(bx, by, 0, bx, by, size * 1.05)
-      bg.addColorStop(0, hexAlpha(cheekColor, 0.72 * blush))
+      const bx = cx + side * spread * 1.62
+      const by = cy + size * 0.92
+      const bg = ctx.createRadialGradient(bx, by, 0, bx, by, size * 1.18)
+      bg.addColorStop(0, hexAlpha(cheekColor, 0.66 * blush))
       bg.addColorStop(1, hexAlpha(cheekColor, 0))
       ctx.fillStyle = bg
       ctx.beginPath()
-      ctx.ellipse(bx, by, size * 1.05, size * 0.62, 0, 0, TAU)
+      ctx.ellipse(bx, by, size * 1.18, size * 0.68, 0, 0, TAU)
       ctx.fill()
-      // 腮红上的两点小高光
+      // 三点小高光让腮红更"嫩"
       ctx.fillStyle = `rgba(255,255,255,${0.5 * blush})`
       ctx.beginPath()
-      ctx.ellipse(bx - size * 0.25, by - size * 0.12, size * 0.14, size * 0.09, 0, 0, TAU)
+      ctx.ellipse(bx - size * 0.28, by - size * 0.12, size * 0.16, size * 0.1, 0, 0, TAU)
       ctx.fill()
       ctx.beginPath()
-      ctx.ellipse(bx + size * 0.15, by + size * 0.1, size * 0.09, size * 0.06, 0, 0, TAU)
+      ctx.ellipse(bx + size * 0.16, by + size * 0.1, size * 0.1, size * 0.07, 0, 0, TAU)
+      ctx.fill()
+      ctx.beginPath()
+      ctx.ellipse(bx + size * 0.02, by - size * 0.3, size * 0.07, size * 0.05, 0, 0, TAU)
       ctx.fill()
     }
 
-    // 眼睛
+    // 眼睛：超大圆眼 + 上深下亮虹膜渐变 + 多层高光（日系水灵大眼）
     for (const side of [-1, 1]) {
       const ex = cx + side * spread
       const ey = cy
       if (f.eyeOpen > 0.1) {
         ctx.save()
-        ctx.translate(ex + f.gx * size * 0.22, ey + f.gy * size * 0.16)
+        ctx.translate(ex + f.gx * size * 0.24, ey + f.gy * size * 0.18)
         ctx.scale(1, Math.max(0.1, f.eyeOpen))
-        // 眼白外圈（极轻，让眼睛从深色身体上浮出来）
-        ctx.fillStyle = 'rgba(255,255,255,0.55)'
+        // 眼白外圈（轻淡，让眼睛从身体上浮出来）
+        ctx.fillStyle = 'rgba(255,255,255,0.6)'
         ctx.beginPath()
-        ctx.ellipse(0, 0, size * 0.72, size * 0.92, 0, 0, TAU)
+        ctx.ellipse(0, 0, size * 0.78, size * 0.98, 0, 0, TAU)
         ctx.fill()
-        // 深色瞳仁
-        const eyeGrad = ctx.createLinearGradient(0, -size * 0.85, 0, size * 0.85)
+        // 虹膜：上深下亮的纵向渐变（柠檬黄→草绿质感）
+        const eyeGrad = ctx.createLinearGradient(0, -size * 0.95, 0, size * 0.95)
         eyeGrad.addColorStop(0, C.eye || '#3B4A3A')
-        eyeGrad.addColorStop(1, mix(C.eye || '#3B4A3A', '#6B5A4A', 0.35))
+        eyeGrad.addColorStop(0.5, mix(C.eye || '#3B4A3A', C.bodyLight || '#BFE0B0', 0.25))
+        eyeGrad.addColorStop(1, mix(C.eye || '#3B4A3A', '#F5E9B0', 0.5))
         ctx.fillStyle = eyeGrad
         ctx.beginPath()
-        ctx.ellipse(0, 0, size * 0.62, size * 0.82, 0, 0, TAU)
+        ctx.ellipse(0, 0, size * 0.68, size * 0.88, 0, 0, TAU)
         ctx.fill()
-        // 下半虹膜柔光
-        ctx.fillStyle = hexAlpha(C.bodyLight || '#BFE0B0', 0.42)
+        // 下半虹膜暖光（让眼睛更通透）
+        ctx.fillStyle = hexAlpha(C.bodyLight || '#BFE0B0', 0.5)
         ctx.beginPath()
-        ctx.ellipse(0, size * 0.36, size * 0.32, size * 0.26, 0, 0, TAU)
+        ctx.ellipse(0, size * 0.38, size * 0.36, size * 0.28, 0, 0, TAU)
         ctx.fill()
-        // 大高光
-        ctx.fillStyle = 'rgba(255,255,255,0.96)'
+        // 大高光（左上主光，泪滴形）
+        ctx.fillStyle = 'rgba(255,255,255,0.98)'
         ctx.beginPath()
-        ctx.arc(-size * 0.2, -size * 0.3, size * 0.27, 0, TAU)
+        ctx.ellipse(-size * 0.22, -size * 0.32, size * 0.28, size * 0.34, -0.2, 0, TAU)
         ctx.fill()
-        // 小高光
-        ctx.fillStyle = 'rgba(255,255,255,0.82)'
+        // 中高光（右上）
+        ctx.fillStyle = 'rgba(255,255,255,0.9)'
         ctx.beginPath()
-        ctx.arc(size * 0.22, size * 0.16, size * 0.12, 0, TAU)
+        ctx.arc(size * 0.24, -size * 0.12, size * 0.13, 0, TAU)
         ctx.fill()
-        // 底部星点
-        ctx.fillStyle = 'rgba(255,255,255,0.5)'
+        // 底部反光小点（下眼睑水润反光）
+        ctx.fillStyle = 'rgba(255,255,255,0.6)'
         ctx.beginPath()
-        ctx.arc(-size * 0.24, size * 0.36, size * 0.07, 0, TAU)
+        ctx.arc(-size * 0.26, size * 0.4, size * 0.08, 0, TAU)
+        ctx.fill()
+        ctx.fillStyle = 'rgba(255,255,255,0.45)'
+        ctx.beginPath()
+        ctx.arc(size * 0.1, size * 0.48, size * 0.06, 0, TAU)
         ctx.fill()
         ctx.restore()
       } else if (f.closed === 'smile') {
-        // 开心弯弯眼 ∩
+        // 开心弯弯眼 ∩（更粗更圆润）
         ctx.strokeStyle = C.eye || '#3B4A3A'
-        ctx.lineWidth = Math.max(1.4, size * 0.22)
+        ctx.lineCap = 'round'
+        ctx.lineWidth = Math.max(1.6, size * 0.26)
         ctx.beginPath()
-        ctx.arc(ex, ey + size * 0.28, size * 0.58, 1.1 * Math.PI, 1.9 * Math.PI)
+        ctx.arc(ex, ey + size * 0.28, size * 0.6, 1.08 * Math.PI, 1.92 * Math.PI)
         ctx.stroke()
       } else {
         // 睡着 / 眨眼：向下弯的闭眼弧 ∪
         ctx.strokeStyle = C.eye || '#3B4A3A'
-        ctx.lineWidth = Math.max(1.2, size * 0.18)
+        ctx.lineCap = 'round'
+        ctx.lineWidth = Math.max(1.3, size * 0.2)
         ctx.beginPath()
-        ctx.arc(ex, ey - size * 0.08, size * 0.56, 0.12 * Math.PI, 0.88 * Math.PI)
+        ctx.arc(ex, ey - size * 0.08, size * 0.58, 0.12 * Math.PI, 0.88 * Math.PI)
         ctx.stroke()
       }
     }
 
-    // 小猫嘴 “ω”
+    // 小猫嘴 “ω” + 开心时露小舌头
     const my = cy + size * 0.98
-    const mw = size * 0.62
+    const mw = size * 0.66
     const mouthColor = C.eye || '#3B4A3A'
     ctx.strokeStyle = mouthColor
-    ctx.lineWidth = Math.max(1.2, size * 0.16)
+    ctx.lineCap = 'round'
+    ctx.lineWidth = Math.max(1.2, size * 0.17)
     if (f.closed === 'sleep') {
-      // 睡着时小嘴微张
       ctx.fillStyle = hexAlpha(mouthColor, 0.75)
       ctx.beginPath()
-      ctx.ellipse(cx, my + size * 0.08, mw * 0.32, mw * 0.24, 0, 0, TAU)
+      ctx.ellipse(cx, my + size * 0.08, mw * 0.34, mw * 0.26, 0, 0, TAU)
       ctx.fill()
     } else {
       ctx.beginPath()
@@ -495,184 +695,124 @@ export class PetRenderer {
       ctx.beginPath()
       ctx.arc(cx + mw * 0.52, my, mw * 0.52, 0.06 * Math.PI, 0.94 * Math.PI)
       ctx.stroke()
-      if (f.happy > 0.55) {
-        // 开心时露出粉粉的小舌头
+      if (f.happy > 0.5) {
+        // 开心时露出粉粉的小舌头（加一点高光更嫩）
         ctx.fillStyle = '#F28C93'
         ctx.beginPath()
-        ctx.ellipse(cx, my + mw * 0.26, mw * 0.34, mw * 0.26, 0, 0, Math.PI)
+        ctx.ellipse(cx, my + mw * 0.27, mw * 0.36, mw * 0.28, 0, 0, Math.PI)
+        ctx.fill()
+        ctx.fillStyle = 'rgba(255,255,255,0.5)'
+        ctx.beginPath()
+        ctx.ellipse(cx - mw * 0.08, my + mw * 0.3, mw * 0.1, mw * 0.07, 0, 0, TAU)
         ctx.fill()
       }
     }
   }
 
   // -------------------------------------------------------------------------
-  // 物种：叶灵
+  // 物种：叶灵（植物拟人：叶簇头发小精灵）
   // -------------------------------------------------------------------------
   private drawLeaf(C: Record<string, string>, tint: string, _accent: string, f: Face, t: number): void {
     const ctx = this.ctx
     const dark = C.bodyDark || '#5E9660'
     const light = C.bodyLight || '#BFE0B0'
-    // 小鱼鳍手（叶子小手）在身体两侧
-    ctx.fillStyle = mix(light, '#FFFFFF', 0.12)
-    ctx.strokeStyle = hexAlpha(dark, 0.3)
-    ctx.lineWidth = 1.4
-    for (const s of [-1, 1]) {
-      ctx.save()
-      ctx.translate(s * 37, -34)
-      ctx.rotate(s * (0.55 + Math.sin(t * 1.6) * 0.06))
-      ctx.beginPath()
-      ctx.ellipse(s * 5, 0, 11, 6.5, 0, 0, TAU)
-      ctx.fill()
-      ctx.stroke()
-      ctx.restore()
-    }
-    // 脚丫
-    ctx.fillStyle = dark
-    for (const s of [-1, 1]) {
-      ctx.beginPath()
-      ctx.ellipse(s * 15, -4, 10, 6.2, s * 0.12, 0, TAU)
-      ctx.fill()
-      ctx.fillStyle = hexAlpha(light, 0.4)
-      ctx.beginPath()
-      ctx.ellipse(s * 15 + 1.5, -5.5, 4, 1.5, 0, 0, TAU)
-      ctx.fill()
-      ctx.fillStyle = dark
-    }
-    // 胖嘟嘟叶形身体
-    const grad = ctx.createLinearGradient(-30, -78, 24, -4)
-    grad.addColorStop(0, mix(tint, light, 0.58))
-    grad.addColorStop(0.5, C.body || '#8FC08A')
-    grad.addColorStop(1, dark)
-    ctx.fillStyle = grad
+    const body = C.body || '#8FC08A'
+    // 短小躯干 + 叶瓣蓬蓬裙 + 短手短脚
+    this.drawChibiBody(0, -22, 26, 8, body, dark, '#F1F1E3', t)
+    // 大圆头（脸）
+    const headGrad = ctx.createRadialGradient(-8, -52, 4, 0, -46, 32)
+    headGrad.addColorStop(0, mix(tint, light, 0.5))
+    headGrad.addColorStop(0.68, light)
+    headGrad.addColorStop(1, mix(light, dark, 0.4))
+    ctx.fillStyle = headGrad
     ctx.strokeStyle = hexAlpha(dark, 0.34)
-    ctx.lineWidth = 1.8
+    ctx.lineWidth = 1.7
     ctx.beginPath()
-    ctx.moveTo(0, -82)
-    ctx.bezierCurveTo(28, -78, 40, -54, 37, -34)
-    ctx.bezierCurveTo(34, -14, 17, -3, 0, -3)
-    ctx.bezierCurveTo(-17, -3, -34, -14, -37, -34)
-    ctx.bezierCurveTo(-40, -54, -28, -78, 0, -82)
-    ctx.closePath()
-    ctx.fill()
-    ctx.stroke()
-    // 顶部嫩芽（轻轻摇晃）
-    ctx.save()
-    ctx.translate(0, -80)
-    ctx.rotate(Math.sin(t * 2.1) * 0.07)
-    ctx.strokeStyle = dark
-    ctx.lineWidth = 3.2
-    ctx.beginPath()
-    ctx.moveTo(0, 0)
-    ctx.quadraticCurveTo(1, -8, 0, -13)
-    ctx.stroke()
-    ctx.fillStyle = mix(light, '#FFFFFF', 0.15)
-    ctx.strokeStyle = hexAlpha(dark, 0.28)
-    ctx.lineWidth = 1.2
-    ctx.beginPath()
-    ctx.ellipse(-9, -16, 11, 6, -0.55, 0, TAU)
+    ctx.arc(0, -46, 29, 0, TAU)
     ctx.fill(); ctx.stroke()
-    ctx.fillStyle = light
-    ctx.beginPath()
-    ctx.ellipse(10, -18, 12, 6.5, 0.48, 0, TAU)
-    ctx.fill(); ctx.stroke()
-    ctx.restore()
-    // 叶脉微光
-    ctx.strokeStyle = hexAlpha(light, 0.45)
-    ctx.lineWidth = 1.4
-    ctx.beginPath()
-    ctx.moveTo(0, -70)
-    ctx.quadraticCurveTo(3, -56, 0, -46)
-    ctx.moveTo(0, -60)
-    ctx.quadraticCurveTo(9, -62, 13, -57)
-    ctx.moveTo(0, -56)
-    ctx.quadraticCurveTo(-8, -58, -12, -53)
-    ctx.stroke()
-    // 高光
-    ctx.fillStyle = 'rgba(255,255,255,0.20)'
-    ctx.beginPath()
-    ctx.ellipse(-17, -62, 9, 15, -0.5, 0, TAU)
-    ctx.fill()
-    this.sphere(ctx, 0, -42, 30, 34, light, dark, 0.9)
-    this.face(C, f, 0, -40, 13.5, 9.6)
+    // 叶簇头发：头顶一圈小圆叶片，像蘑菇头绿发
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * TAU + Math.sin(t * 1.4 + i) * 0.03
+      const hx = Math.cos(a) * 22
+      const hy = -46 + Math.sin(a) * 22 - 14
+      const lg = ctx.createLinearGradient(hx, hy, hx, hy - 13)
+      lg.addColorStop(0, dark)
+      lg.addColorStop(1, mix(tint, light, 0.35))
+      ctx.fillStyle = lg
+      ctx.strokeStyle = hexAlpha(dark, 0.3)
+      ctx.lineWidth = 1.1
+      ctx.beginPath()
+      ctx.ellipse(hx, hy, 11, 8, a, 0, TAU)
+      ctx.fill(); ctx.stroke()
+    }
+    // 鬓角叶状发片
+    for (const s of [-1, 1]) {
+      ctx.fillStyle = mix(body, light, 0.2)
+      ctx.strokeStyle = hexAlpha(dark, 0.3)
+      ctx.lineWidth = 1.1
+      ctx.beginPath()
+      ctx.ellipse(s * 27, -34, 8, 13, s * 0.5, 0, TAU)
+      ctx.fill(); ctx.stroke()
+    }
+    // 头顶嫩芽
+    this.drawBud(0, -74, body, dark, t, 1)
+    this.sphere(ctx, 0, -46, 27, 27, light, dark, 1.15)
+    this.face(C, f, 0, -44, 13.2, 9.6)
   }
 
   // -------------------------------------------------------------------------
-  // 物种：向日葵团子
+  // 物种：向日葵团子（植物拟人：花瓣发箍小太阳精灵）
   // -------------------------------------------------------------------------
   private drawFlower(C: Record<string, string>, tint: string, accent: string, f: Face, t: number): void {
     const ctx = this.ctx
     const dark = C.bodyDark || '#D9A23E'
     const light = C.bodyLight || '#FFE3A3'
-    // 脚丫
-    ctx.fillStyle = mix(dark, '#8A5A2E', 0.35)
-    for (const s of [-1, 1]) {
-      ctx.beginPath()
-      ctx.ellipse(s * 13, -4, 9.5, 6, 0, 0, TAU)
-      ctx.fill()
-    }
-    // 花瓣一圈（圆润，微微摆动）
+    const body = C.body || '#F4C86A'
+    // 短小躯干 + 花瓣裙 + 短手短脚（裙用花瓣色）
+    this.drawChibiBody(0, -20, 25, 8, mix(body, accent, 0.3), dark, '#FFF6E8', t)
+    // 大圆脸
+    const headGrad = ctx.createRadialGradient(-8, -50, 4, 0, -44, 31)
+    headGrad.addColorStop(0, mix(tint, light, 0.5))
+    headGrad.addColorStop(0.66, mix(body, light, 0.3))
+    headGrad.addColorStop(1, dark)
+    ctx.fillStyle = headGrad
+    ctx.strokeStyle = hexAlpha(dark, 0.4)
+    ctx.lineWidth = 1.7
+    ctx.beginPath()
+    ctx.arc(0, -44, 29, 0, TAU)
+    ctx.fill(); ctx.stroke()
+    // 花瓣发箍：头顶一圈小花瓣
     const petalA = mix(light, accent, 0.35)
-    const petalB = mix(light, '#FFFFFF', 0.18)
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * TAU + 0.2 + Math.sin(t * 1.4 + i) * 0.025
+    const petalB = mix(light, '#FFFFFF', 0.2)
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * TAU + Math.sin(t * 1.4 + i) * 0.03
       ctx.save()
-      ctx.translate(0, -42)
-      ctx.rotate(a)
-      const pg = ctx.createLinearGradient(0, -32, 0, -58)
+      ctx.translate(Math.cos(a) * 21, -44 + Math.sin(a) * 21 - 10)
+      ctx.rotate(a + Math.PI / 2)
+      const pg = ctx.createLinearGradient(0, -2, 0, -12)
       pg.addColorStop(0, petalA)
       pg.addColorStop(1, petalB)
       ctx.fillStyle = pg
       ctx.strokeStyle = hexAlpha(dark, 0.22)
-      ctx.lineWidth = 1.3
+      ctx.lineWidth = 1
       ctx.beginPath()
-      ctx.ellipse(0, -42, 11.5, 16.5, 0, 0, TAU)
-      ctx.fill()
-      ctx.stroke()
-      // 花瓣内小高光
-      ctx.fillStyle = 'rgba(255,255,255,0.28)'
-      ctx.beginPath()
-      ctx.ellipse(-3, -48, 3.5, 7, 0.2, 0, TAU)
-      ctx.fill()
+      ctx.ellipse(0, -6, 5, 9, 0, 0, TAU)
+      ctx.fill(); ctx.stroke()
       ctx.restore()
     }
-    // 圆滚滚的花盘脸
-    const isAccent = mix(accent, light, 0.4)
-    const discGrad = ctx.createRadialGradient(-10, -54, 4, 0, -42, 34)
-    discGrad.addColorStop(0, mix(tint, light, 0.5))
-    discGrad.addColorStop(0.62, C.body || '#F4C86A')
-    discGrad.addColorStop(1, dark)
-    ctx.fillStyle = discGrad
-    ctx.strokeStyle = hexAlpha(dark, 0.4)
-    ctx.lineWidth = 1.8
-    ctx.beginPath()
-    ctx.arc(0, -42, 30.5, 0, TAU)
-    ctx.fill()
-    ctx.stroke()
-    // 花盘边缘的小瓜子纹
-    ctx.fillStyle = hexAlpha(mix(dark, '#7A4A22', 0.25), 0.32)
-    for (let i = 0; i < 14; i++) {
-      const a = (i / 14) * TAU + 0.15
-      ctx.beginPath()
-      ctx.arc(Math.cos(a) * 25.5, -42 + Math.sin(a) * 25.5, 1.7, 0, TAU)
-      ctx.fill()
-    }
-    // 脸部高光
-    ctx.fillStyle = 'rgba(255,255,255,0.22)'
-    ctx.beginPath()
-    ctx.ellipse(-15, -60, 10, 6, -0.45, 0, TAU)
-    ctx.fill()
-    this.sphere(ctx, 0, -42, 26, 26, light, dark, 0.75)
-    void isAccent
-    this.face(C, f, 0, -42, 12.8, 9.2)
-    // 小叶子手
-    ctx.fillStyle = mix(C.body || '#F4C86A', light, 0.3)
-    ctx.strokeStyle = hexAlpha(dark, 0.28)
-    ctx.lineWidth = 1.2
+    // 鬓角花瓣
     for (const s of [-1, 1]) {
+      ctx.fillStyle = mix(body, light, 0.25)
+      ctx.strokeStyle = hexAlpha(dark, 0.28)
+      ctx.lineWidth = 1.1
       ctx.beginPath()
-      ctx.ellipse(s * 40, -34, 8.5, 5.2, s * 0.55, 0, TAU)
+      ctx.ellipse(s * 27, -33, 7.5, 11, s * 0.4, 0, TAU)
       ctx.fill(); ctx.stroke()
     }
+    // 头顶小芽（嫩黄）
+    this.drawBud(0, -72, mix(body, light, 0.3), dark, t, 1)
+    this.sphere(ctx, 0, -44, 27, 27, light, dark, 1.05)
+    this.face(C, f, 0, -42, 13.0, 9.8)
   }
 
   // -------------------------------------------------------------------------
@@ -683,48 +823,51 @@ export class PetRenderer {
     const dark = C.bodyDark || '#4E8557'
     const light = C.bodyLight || '#A9D6A6'
     const body = C.body || '#7FB583'
-    // 小棕脚
-    ctx.fillStyle = '#A87852'
-    for (const s of [-1, 1]) {
-      ctx.beginPath()
-      ctx.ellipse(s * 12, -3, 8.5, 5.2, s * 0.1, 0, TAU)
-      ctx.fill()
-    }
-    // 树干
-    ctx.fillStyle = '#B3835B'
-    ctx.strokeStyle = 'rgba(94,63,40,0.35)'
-    ctx.lineWidth = 1.3
-    roundRectPath(ctx, -6.5, -30, 13, 28, 6)
+    // 短小躯干 + 松针裙 + 短手短脚
+    this.drawChibiBody(0, -22, 25, 7, body, dark, '#F1F1E3', t)
+    // 大圆脸
+    const headGrad = ctx.createRadialGradient(-8, -52, 4, 0, -46, 30)
+    headGrad.addColorStop(0, mix(tint, light, 0.55))
+    headGrad.addColorStop(0.66, mix(body, light, 0.3))
+    headGrad.addColorStop(1, dark)
+    ctx.fillStyle = headGrad
+    ctx.strokeStyle = hexAlpha(dark, 0.34)
+    ctx.lineWidth = 1.7
+    ctx.beginPath()
+    ctx.arc(0, -46, 28, 0, TAU)
     ctx.fill(); ctx.stroke()
-    // 三层云朵状树冠
-    const sway = Math.sin(t * 1.7) * 0.035
-    const layers: Array<[number, number, number, number, number]> = [
-      [0, -30, 38, 21, 0.0],
-      [0, -49, 31, 18.5, -sway * 8],
-      [0, -66, 23, 16.5, sway * 14]
-    ]
-    for (const [cx, cy, rx, ry, swayX] of layers) {
-      const lg = ctx.createLinearGradient(-rx, cy - ry, rx, cy + ry)
-      lg.addColorStop(0, mix(tint, light, 0.55))
-      lg.addColorStop(0.55, body)
-      lg.addColorStop(1, dark)
+    // 松针头发：头顶三簇三角松针
+    for (const [dx, ang] of [[-13, -0.3], [0, 0], [13, 0.3]] as const) {
+      ctx.save()
+      ctx.translate(dx, -70 + Math.abs(dx) * 0.15)
+      ctx.rotate(ang + Math.sin(t * 1.7 + dx) * 0.05)
+      const lg = ctx.createLinearGradient(0, 0, 0, -16)
+      lg.addColorStop(0, dark)
+      lg.addColorStop(1, mix(tint, light, 0.4))
       ctx.fillStyle = lg
-      ctx.strokeStyle = hexAlpha(dark, 0.34)
-      ctx.lineWidth = 1.7
+      ctx.strokeStyle = hexAlpha(dark, 0.3)
+      ctx.lineWidth = 1.1
       ctx.beginPath()
-      ctx.ellipse(cx + swayX, cy, rx, ry, 0, 0, TAU)
+      ctx.moveTo(0, 0)
+      ctx.quadraticCurveTo(6, -8, 5, -17)
+      ctx.quadraticCurveTo(0, -12, -5, -17)
+      ctx.quadraticCurveTo(-6, -8, 0, 0)
+      ctx.closePath()
+      ctx.fill(); ctx.stroke()
+      ctx.restore()
+    }
+    // 鬓角松针
+    for (const s of [-1, 1]) {
+      ctx.fillStyle = mix(body, light, 0.2)
+      ctx.strokeStyle = hexAlpha(dark, 0.3)
+      ctx.lineWidth = 1.1
+      ctx.beginPath()
+      ctx.ellipse(s * 27, -34, 7.5, 12, s * 0.45, 0, TAU)
       ctx.fill(); ctx.stroke()
     }
-    // 树冠上的小绒毛（云朵感小圆）
-    for (const [x, y, r] of [[-24, -34, 12], [23, -36, 13], [-17, -52, 10], [15, -54, 10]] as const) {
-      ctx.fillStyle = mix(body, light, 0.25)
-      ctx.beginPath()
-      ctx.ellipse(x, y, r, r * 0.82, 0, 0, TAU)
-      ctx.fill()
-    }
-    // 顶部小星星
+    // 头顶小星星
     ctx.save()
-    ctx.translate(0, -85)
+    ctx.translate(0, -86)
     ctx.rotate(Math.sin(t * 2.2) * 0.18)
     ctx.fillStyle = '#FFF6C9'
     ctx.strokeStyle = hexAlpha(dark, 0.28)
@@ -732,83 +875,51 @@ export class PetRenderer {
     starPath(ctx, 0, 0, 5.2, 2.3, 5)
     ctx.fill(); ctx.stroke()
     ctx.restore()
-    // 高光
-    ctx.fillStyle = 'rgba(255,255,255,0.18)'
-    ctx.beginPath()
-    ctx.ellipse(-19, -64, 8, 10, -0.5, 0, TAU)
-    ctx.fill()
-    // 松针小手臂
-    ctx.fillStyle = body
-    ctx.strokeStyle = hexAlpha(dark, 0.3)
-    ctx.lineWidth = 1.2
-    for (const s of [-1, 1]) {
-      ctx.beginPath()
-      ctx.ellipse(s * 36, -38, 8, 5, s * 0.5, 0, TAU)
-      ctx.fill(); ctx.stroke()
-    }
-    this.sphere(ctx, 0, -48, 28, 21, light, dark, 0.6)
-    this.face(C, f, 0, -37, 11.6, 8.8)
+    this.sphere(ctx, 0, -46, 26, 26, light, dark, 1.0)
+    this.face(C, f, 0, -44, 12.8, 9.6)
   }
 
   // -------------------------------------------------------------------------
-  // 物种：发光蘑菇崽
+  // 物种：发光蘑菇崽（植物拟人：菌盖帽子小蘑菇精灵）
   // -------------------------------------------------------------------------
   private drawMushroom(C: Record<string, string>, tint: string, _accent: string, f: Face, t: number): void {
     const ctx = this.ctx
     const dark = C.bodyDark || '#C46E6C'
     const light = C.bodyLight || '#F7C1B8'
+    const body = C.body || '#E8928C'
     const glow = C.glow || '#FFE9A8'
-    // 小粉鞋脚
-    ctx.fillStyle = '#E7A7A0'
-    for (const s of [-1, 1]) {
-      ctx.beginPath()
-      ctx.ellipse(s * 13, -3, 9, 5.6, 0, 0, TAU)
-      ctx.fill()
-    }
-    // 软乎乎的菌柄身体
-    const stemGrad = ctx.createLinearGradient(-18, -46, 18, -4)
-    stemGrad.addColorStop(0, '#FDF3E4')
-    stemGrad.addColorStop(0.6, '#F4E3CE')
-    stemGrad.addColorStop(1, '#DFC7AE')
-    ctx.fillStyle = stemGrad
-    ctx.strokeStyle = 'rgba(120, 86, 66, 0.28)'
-    ctx.lineWidth = 1.6
+    // 短小躯干 + 奶油裙 + 短手短脚（菌柄色身体）
+    this.drawChibiBody(0, -22, 25, 8, mix(body, light, 0.25), dark, '#FFF6E8', t)
+    // 大圆脸（奶油色）
+    const headGrad = ctx.createRadialGradient(-8, -52, 4, 0, -46, 29)
+    headGrad.addColorStop(0, '#FFFDF5')
+    headGrad.addColorStop(0.7, '#FDF3E4')
+    headGrad.addColorStop(1, '#F0DFC8')
+    ctx.fillStyle = headGrad
+    ctx.strokeStyle = 'rgba(150, 110, 82, 0.3)'
+    ctx.lineWidth = 1.7
     ctx.beginPath()
-    ctx.moveTo(-17, -6)
-    ctx.bezierCurveTo(-21, -26, -22, -42, -15, -50)
-    ctx.lineTo(15, -50)
-    ctx.bezierCurveTo(22, -42, 21, -26, 17, -6)
-    ctx.quadraticCurveTo(0, 1, -17, -6)
-    ctx.closePath()
+    ctx.arc(0, -46, 28, 0, TAU)
     ctx.fill(); ctx.stroke()
-    // 小短手
-    ctx.fillStyle = '#F7EADB'
-    ctx.strokeStyle = 'rgba(120, 86, 66, 0.22)'
-    ctx.lineWidth = 1.2
-    for (const s of [-1, 1]) {
-      ctx.beginPath()
-      ctx.ellipse(s * 24, -29, 7, 5.2, s * 0.5, 0, TAU)
-      ctx.fill(); ctx.stroke()
-    }
-    // 伞盖（带波浪下沿）
-    const capGrad = ctx.createRadialGradient(-14, -68, 5, 0, -50, 58)
+    // 菌盖帽子：罩在头顶的大圆帽，带波浪下沿
+    ctx.save()
+    ctx.beginPath()
+    ctx.moveTo(-34, -46)
+    ctx.bezierCurveTo(-34, -72, -18, -86, 0, -86)
+    ctx.bezierCurveTo(18, -86, 34, -72, 34, -46)
+    ctx.quadraticCurveTo(17, -38, 0, -41)
+    ctx.quadraticCurveTo(-17, -38, -34, -46)
+    ctx.closePath()
+    const capGrad = ctx.createRadialGradient(-12, -66, 4, 0, -56, 40)
     capGrad.addColorStop(0, mix(tint, light, 0.45))
-    capGrad.addColorStop(0.5, C.body || '#E8928C')
+    capGrad.addColorStop(0.5, body)
     capGrad.addColorStop(1, dark)
     ctx.fillStyle = capGrad
     ctx.strokeStyle = hexAlpha(dark, 0.4)
-    ctx.lineWidth = 1.9
-    ctx.beginPath()
-    ctx.moveTo(-44, -40)
-    ctx.bezierCurveTo(-44, -74, -22, -89, 0, -89)
-    ctx.bezierCurveTo(22, -89, 44, -74, 44, -40)
-    ctx.quadraticCurveTo(22, -31, 0, -35)
-    ctx.quadraticCurveTo(-22, -31, -44, -40)
-    ctx.closePath()
+    ctx.lineWidth = 1.8
     ctx.fill(); ctx.stroke()
-    // 伞盖上的奶油色斑点（微微发光）
-    const spots: Array<[number, number, number]> = [[-24, -57, 6.6], [6, -73, 8], [26, -55, 5.6], [-4, -50, 4], [38, -46, 3]]
-    for (const [sx, sy, r] of spots) {
+    // 菌盖奶油斑点（发光）
+    for (const [sx, sy, r] of [[-18, -58, 6], [4, -72, 7], [20, -56, 5], [-3, -50, 3.5]] as const) {
       const rg = ctx.createRadialGradient(sx - r * 0.3, sy - r * 0.3, 0, sx, sy, r)
       rg.addColorStop(0, '#FFF8EA')
       rg.addColorStop(0.7, '#FFEFD8')
@@ -818,86 +929,69 @@ export class PetRenderer {
       ctx.arc(sx, sy + Math.sin(t * 1.6 + sx) * 0.5, r, 0, TAU)
       ctx.fill()
     }
-    // 伞盖高光
-    ctx.fillStyle = 'rgba(255,255,255,0.24)'
-    ctx.beginPath()
-    ctx.ellipse(-22, -70, 12, 6.5, -0.5, 0, TAU)
-    ctx.fill()
-    this.sphere(ctx, 0, -62, 37, 22, light, dark, 0.7)
-    this.face(C, f, 0, -25, 9.6, 8.2)
+    ctx.restore()
+    // 鬓角发片
+    for (const s of [-1, 1]) {
+      ctx.fillStyle = mix(body, light, 0.2)
+      ctx.strokeStyle = hexAlpha(dark, 0.3)
+      ctx.lineWidth = 1.1
+      ctx.beginPath()
+      ctx.ellipse(s * 26, -34, 7.5, 11, s * 0.45, 0, TAU)
+      ctx.fill(); ctx.stroke()
+    }
+    this.sphere(ctx, 0, -46, 26, 26, light, dark, 1.0)
+    this.face(C, f, 0, -46, 12.6, 9.4)
   }
 
   // -------------------------------------------------------------------------
-  // 物种：小豆芽
+  // 物种：小豆芽（植物拟人：豆芽发小精灵）
   // -------------------------------------------------------------------------
   private drawSprout(C: Record<string, string>, tint: string, _accent: string, f: Face, t: number): void {
     const ctx = this.ctx
     const dark = C.bodyDark || '#8EAE63'
     const light = C.bodyLight || '#E4EFC4'
-    // 小脚
-    ctx.fillStyle = dark
-    for (const s of [-1, 1]) {
-      ctx.beginPath()
-      ctx.ellipse(s * 11, -3, 7.5, 4.6, 0, 0, TAU)
-      ctx.fill()
-    }
-    // 小短手
-    ctx.fillStyle = light
-    ctx.strokeStyle = hexAlpha(dark, 0.3)
-    ctx.lineWidth = 1.2
-    for (const s of [-1, 1]) {
-      ctx.beginPath()
-      ctx.ellipse(s * 27, -31, 7, 5, s * 0.55, 0, TAU)
-      ctx.fill(); ctx.stroke()
-    }
-    // 豆芽身体（梨形）
-    const grad = ctx.createLinearGradient(-24, -66, 22, -2)
-    grad.addColorStop(0, mix(tint, light, 0.45))
-    grad.addColorStop(0.55, C.body || '#CFE2A4')
-    grad.addColorStop(1, dark)
-    ctx.fillStyle = grad
+    const body = C.body || '#CFE2A4'
+    // 短小躯干 + 叶瓣裙 + 短手短脚
+    this.drawChibiBody(0, -20, 24, 7, body, dark, '#F1F1E3', t)
+    // 大圆脸
+    const headGrad = ctx.createRadialGradient(-8, -50, 4, 0, -44, 29)
+    headGrad.addColorStop(0, mix(tint, light, 0.5))
+    headGrad.addColorStop(0.68, light)
+    headGrad.addColorStop(1, mix(light, dark, 0.4))
+    ctx.fillStyle = headGrad
     ctx.strokeStyle = hexAlpha(dark, 0.34)
     ctx.lineWidth = 1.7
     ctx.beginPath()
-    ctx.moveTo(0, -68)
-    ctx.bezierCurveTo(15, -66, 27, -51, 27, -34)
-    ctx.bezierCurveTo(27, -14, 15, -2, 0, -2)
-    ctx.bezierCurveTo(-15, -2, -27, -14, -27, -34)
-    ctx.bezierCurveTo(-27, -51, -15, -66, 0, -68)
-    ctx.closePath()
+    ctx.arc(0, -44, 27, 0, TAU)
     ctx.fill(); ctx.stroke()
-    // 头顶小芽
-    ctx.save()
-    ctx.translate(0, -66)
-    ctx.rotate(Math.sin(t * 2.3) * 0.08)
-    ctx.strokeStyle = dark
-    ctx.lineWidth = 3
-    ctx.beginPath()
-    ctx.moveTo(0, 0)
-    ctx.quadraticCurveTo(-1, -8, 0, -15)
-    ctx.stroke()
-    ctx.fillStyle = mix(light, '#FFFFFF', 0.2)
-    ctx.strokeStyle = hexAlpha(dark, 0.3)
-    ctx.lineWidth = 1.2
-    ctx.beginPath()
-    ctx.ellipse(-10, -19, 11, 6, -0.6, 0, TAU)
-    ctx.fill(); ctx.stroke()
-    ctx.fillStyle = light
-    ctx.beginPath()
-    ctx.ellipse(11, -21, 12, 6.5, 0.48, 0, TAU)
-    ctx.fill(); ctx.stroke()
-    ctx.restore()
-    // 肚子高光 & 顶部反光
-    ctx.fillStyle = 'rgba(255,255,255,0.28)'
-    ctx.beginPath()
-    ctx.ellipse(-9, -38, 8, 15, -0.25, 0, TAU)
-    ctx.fill()
-    ctx.fillStyle = 'rgba(255,255,255,0.42)'
-    ctx.beginPath()
-    ctx.ellipse(5, -58, 5, 3.5, -0.3, 0, TAU)
-    ctx.fill()
-    this.sphere(ctx, 0, -33, 23, 29, light, dark, 0.85)
-    this.face(C, f, 0, -36, 11.2, 8.9)
+    // 豆芽头发：头顶一撮嫩绿小叶子
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * TAU + Math.sin(t * 1.5 + i) * 0.04
+      const hx = Math.cos(a) * 18
+      const hy = -44 + Math.sin(a) * 18 - 12
+      const lg = ctx.createLinearGradient(hx, hy, hx, hy - 11)
+      lg.addColorStop(0, dark)
+      lg.addColorStop(1, mix(light, '#FFFFFF', 0.3))
+      ctx.fillStyle = lg
+      ctx.strokeStyle = hexAlpha(dark, 0.28)
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      ctx.ellipse(hx, hy, 9, 6.5, a, 0, TAU)
+      ctx.fill(); ctx.stroke()
+    }
+    // 鬓角发片
+    for (const s of [-1, 1]) {
+      ctx.fillStyle = mix(body, light, 0.2)
+      ctx.strokeStyle = hexAlpha(dark, 0.3)
+      ctx.lineWidth = 1.1
+      ctx.beginPath()
+      ctx.ellipse(s * 25, -33, 7, 11, s * 0.45, 0, TAU)
+      ctx.fill(); ctx.stroke()
+    }
+    // 头顶小豆芽
+    this.drawBud(0, -70, body, dark, t, 0.92)
+    this.sphere(ctx, 0, -44, 25, 25, light, dark, 1.15)
+    this.face(C, f, 0, -42, 12.6, 9.5)
   }
 
   // -------------------------------------------------------------------------
@@ -907,247 +1001,208 @@ export class PetRenderer {
     const ctx = this.ctx
     const dark = C.bodyDark || '#C94F63'
     const light = C.bodyLight || '#FFB3B8'
-    // 小脚
-    ctx.fillStyle = dark
-    for (const s of [-1, 1]) {
-      ctx.beginPath()
-      ctx.ellipse(s * 11, -3, 7.5, 4.6, 0, 0, TAU)
-      ctx.fill()
-    }
-    // 小短手
-    ctx.fillStyle = mix(C.body || '#F0707E', light, 0.25)
+    const body = C.body || '#F0707E'
+    // 短小躯干 + 粉红裙 + 短手短脚
+    this.drawChibiBody(0, -20, 24, 7, mix(body, light, 0.2), dark, '#FFF6F0', t)
+    // 大圆脸（奶油白）
+    const headGrad = ctx.createRadialGradient(-8, -50, 4, 0, -44, 29)
+    headGrad.addColorStop(0, '#FFFDF8')
+    headGrad.addColorStop(0.72, '#FFF3EC')
+    headGrad.addColorStop(1, '#F7E0D8')
+    ctx.fillStyle = headGrad
     ctx.strokeStyle = hexAlpha(dark, 0.3)
-    ctx.lineWidth = 1.2
-    for (const s of [-1, 1]) {
-      ctx.beginPath()
-      ctx.ellipse(s * 30, -32, 7, 5, s * 0.55, 0, TAU)
-      ctx.fill(); ctx.stroke()
-    }
-    // 草莓身体
-    const grad = ctx.createRadialGradient(-12, -50, 4, 0, -32, 42)
-    grad.addColorStop(0, mix(tint, light, 0.4))
-    grad.addColorStop(0.55, C.body || '#F0707E')
-    grad.addColorStop(1, dark)
-    ctx.fillStyle = grad
-    ctx.strokeStyle = hexAlpha(dark, 0.4)
     ctx.lineWidth = 1.7
     ctx.beginPath()
-    ctx.moveTo(0, -65)
-    ctx.bezierCurveTo(20, -65, 32, -52, 31, -35)
-    ctx.bezierCurveTo(30, -17, 16, -2, 0, -2)
-    ctx.bezierCurveTo(-16, -2, -30, -17, -31, -35)
-    ctx.bezierCurveTo(-32, -52, -20, -65, 0, -65)
+    ctx.arc(0, -44, 27, 0, TAU)
+    ctx.fill(); ctx.stroke()
+    // 草莓帽子：头顶一颗草莓 + 绿叶萼片
+    ctx.save()
+    ctx.translate(0, -58)
+    ctx.rotate(Math.sin(t * 1.8) * 0.04)
+    const berryGrad = ctx.createRadialGradient(-4, -8, 1, 0, 0, 17)
+    berryGrad.addColorStop(0, mix(tint, light, 0.4))
+    berryGrad.addColorStop(0.6, body)
+    berryGrad.addColorStop(1, dark)
+    ctx.fillStyle = berryGrad
+    ctx.strokeStyle = hexAlpha(dark, 0.4)
+    ctx.lineWidth = 1.4
+    ctx.beginPath()
+    ctx.moveTo(0, -20)
+    ctx.bezierCurveTo(13, -20, 20, -12, 19, -2)
+    ctx.bezierCurveTo(18, 8, 10, 13, 0, 13)
+    ctx.bezierCurveTo(-10, 13, -18, 8, -19, -2)
+    ctx.bezierCurveTo(-20, -12, -13, -20, 0, -20)
     ctx.closePath()
     ctx.fill(); ctx.stroke()
     // 草莓籽
-    ctx.fillStyle = 'rgba(255, 242, 214, 0.85)'
-    const seeds: Array<[number, number, number]> = [
-      [-20, -38, 0.3], [20, -40, -0.3], [-14, -50, 0.4], [14, -51, -0.4], [-24, -28, 0.1],
-      [24, -29, -0.1], [-8, -22, 0.2], [9, -22, -0.2], [0, -55, 0], [-18, -18, 0.5], [16, -17, -0.5]
-    ]
-    for (const [sx, sy, rot] of seeds) {
+    ctx.fillStyle = 'rgba(255, 242, 214, 0.9)'
+    for (const [sx, sy] of [[-8, -4], [8, -5], [-12, 2], [12, 1], [0, -12], [0, 3]] as const) {
       ctx.beginPath()
-      ctx.ellipse(sx, sy, 1.5, 2.3, rot, 0, TAU)
+      ctx.ellipse(sx, sy, 1.1, 1.7, 0.2, 0, TAU)
       ctx.fill()
     }
-    // 顶部绿叶萼片
-    ctx.save()
-    ctx.translate(0, -62)
-    ctx.rotate(Math.sin(t * 1.8) * 0.04)
-    for (const a of [-1.15, -0.55, 0, 0.55, 1.15]) {
+    // 绿叶萼片
+    for (const a of [-1.1, -0.55, 0, 0.55, 1.1]) {
       ctx.save()
       ctx.rotate(a)
-      const lg = ctx.createLinearGradient(0, -4, 0, -18)
-      lg.addColorStop(0, '#6FAE63')
-      lg.addColorStop(1, '#9CD187')
-      ctx.fillStyle = lg
+      ctx.fillStyle = '#6FAE63'
       ctx.strokeStyle = 'rgba(58, 102, 52, 0.35)'
       ctx.lineWidth = 1
       ctx.beginPath()
-      ctx.ellipse(0, -9, 4.5, 9.5, 0, 0, TAU)
+      ctx.ellipse(0, -16, 3.5, 7.5, 0, 0, TAU)
       ctx.fill(); ctx.stroke()
       ctx.restore()
     }
-    ctx.strokeStyle = '#6FAE63'
-    ctx.lineWidth = 3.2
-    ctx.beginPath()
-    ctx.moveTo(0, 0)
-    ctx.quadraticCurveTo(2, -6, 0, -11)
-    ctx.stroke()
     ctx.restore()
-    // 高光
-    ctx.fillStyle = 'rgba(255,255,255,0.26)'
-    ctx.beginPath()
-    ctx.ellipse(-15, -47, 8, 12, -0.45, 0, TAU)
-    ctx.fill()
-    this.sphere(ctx, 0, -33, 26, 28, light, dark, 0.8)
-    this.face(C, f, 0, -34, 11.2, 8.9)
+    // 鬓角发片
+    for (const s of [-1, 1]) {
+      ctx.fillStyle = mix(body, light, 0.25)
+      ctx.strokeStyle = hexAlpha(dark, 0.3)
+      ctx.lineWidth = 1.1
+      ctx.beginPath()
+      ctx.ellipse(s * 25, -33, 7, 11, s * 0.45, 0, TAU)
+      ctx.fill(); ctx.stroke()
+    }
+    this.sphere(ctx, 0, -44, 25, 25, light, dark, 1.1)
+    this.face(C, f, 0, -42, 12.6, 9.5)
   }
 
   // -------------------------------------------------------------------------
-  // 物种：四叶草
+  // 物种：四叶草（植物拟人：四叶草发箍小精灵）
   // -------------------------------------------------------------------------
   private drawClover(C: Record<string, string>, tint: string, _accent: string, f: Face, t: number): void {
     const ctx = this.ctx
     const dark = C.bodyDark || '#3F7A55'
     const light = C.bodyLight || '#B7E4B0'
-    // 小脚与茎
-    ctx.fillStyle = dark
-    for (const s of [-1, 1]) {
-      ctx.beginPath()
-      ctx.ellipse(s * 9, -3, 7, 4.2, 0, 0, TAU)
-      ctx.fill()
-    }
-    ctx.strokeStyle = '#5E9B6B'
-    ctx.lineWidth = 3.4
+    const body = C.body || '#63AD7F'
+    // 短小躯干 + 四叶草裙 + 短手短脚
+    this.drawChibiBody(0, -20, 23, 7, body, dark, '#F1F1E3', t)
+    // 大圆脸
+    const headGrad = ctx.createRadialGradient(-8, -50, 4, 0, -44, 28)
+    headGrad.addColorStop(0, mix(tint, light, 0.5))
+    headGrad.addColorStop(0.7, light)
+    headGrad.addColorStop(1, mix(light, dark, 0.4))
+    ctx.fillStyle = headGrad
+    ctx.strokeStyle = hexAlpha(dark, 0.34)
+    ctx.lineWidth = 1.7
     ctx.beginPath()
-    ctx.moveTo(0, -22)
-    ctx.quadraticCurveTo(1.5, -12, 0, -4)
-    ctx.stroke()
-    // 四片叶子（心形叶片）
-    const leafGradBase = (rot: number) => {
+    ctx.arc(0, -44, 26, 0, TAU)
+    ctx.fill(); ctx.stroke()
+    // 四叶草发箍：头顶一圈四片心形小叶
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * TAU + Math.sin(t * 1.5 + i) * 0.04
       ctx.save()
-      ctx.translate(0, -44)
-      ctx.rotate(rot + Math.sin(t * 1.5 + rot) * 0.035)
-      const lg = ctx.createLinearGradient(0, 0, 0, -34)
+      ctx.translate(Math.cos(a) * 20, -44 + Math.sin(a) * 20 - 11)
+      ctx.rotate(a + Math.PI / 2)
+      const lg = ctx.createLinearGradient(0, 0, 0, -12)
       lg.addColorStop(0, dark)
-      lg.addColorStop(0.55, C.body || '#63AD7F')
-      lg.addColorStop(1, mix(tint, light, 0.5))
+      lg.addColorStop(1, mix(tint, light, 0.4))
       ctx.fillStyle = lg
-      ctx.strokeStyle = hexAlpha(dark, 0.36)
-      ctx.lineWidth = 1.6
+      ctx.strokeStyle = hexAlpha(dark, 0.3)
+      ctx.lineWidth = 1
       ctx.beginPath()
-      ctx.moveTo(0, -2)
-      ctx.bezierCurveTo(13, -6, 23, -20, 16, -30)
-      ctx.bezierCurveTo(11, -37, 2, -34, 0, -28)
-      ctx.bezierCurveTo(-2, -34, -11, -37, -16, -30)
-      ctx.bezierCurveTo(-23, -20, -13, -6, 0, -2)
+      ctx.moveTo(0, 0)
+      ctx.bezierCurveTo(6, -2, 9, -8, 6, -11)
+      ctx.bezierCurveTo(4, -13, 1, -12, 0, -9)
+      ctx.bezierCurveTo(-1, -12, -4, -13, -6, -11)
+      ctx.bezierCurveTo(-9, -8, -6, -2, 0, 0)
       ctx.closePath()
       ctx.fill(); ctx.stroke()
-      // 叶脉
-      ctx.strokeStyle = hexAlpha(light, 0.55)
-      ctx.lineWidth = 1.2
-      ctx.beginPath()
-      ctx.moveTo(0, -5)
-      ctx.quadraticCurveTo(0, -18, 0, -28)
-      ctx.stroke()
       ctx.restore()
     }
-    for (const a of [0.5, Math.PI - 0.5, Math.PI + 0.5, -0.5]) leafGradBase(a)
-    // 中央小脸圆盘
-    const discGrad = ctx.createRadialGradient(-6, -50, 2, 0, -44, 24)
-    discGrad.addColorStop(0, mix(tint, light, 0.45))
-    discGrad.addColorStop(0.7, light)
-    discGrad.addColorStop(1, mix(light, dark, 0.45))
-    ctx.fillStyle = discGrad
-    ctx.strokeStyle = hexAlpha(dark, 0.35)
-    ctx.lineWidth = 1.6
-    ctx.beginPath()
-    ctx.arc(0, -44, 21.5, 0, TAU)
-    ctx.fill(); ctx.stroke()
-    ctx.fillStyle = 'rgba(255,255,255,0.28)'
-    ctx.beginPath()
-    ctx.ellipse(-7, -55, 6, 4, -0.4, 0, TAU)
-    ctx.fill()
-    this.sphere(ctx, 0, -44, 19, 19, light, dark, 0.7)
-    this.face(C, f, 0, -43, 9.6, 8.1)
+    // 鬓角发片
+    for (const s of [-1, 1]) {
+      ctx.fillStyle = mix(body, light, 0.2)
+      ctx.strokeStyle = hexAlpha(dark, 0.3)
+      ctx.lineWidth = 1.1
+      ctx.beginPath()
+      ctx.ellipse(s * 24, -33, 7, 10, s * 0.45, 0, TAU)
+      ctx.fill(); ctx.stroke()
+    }
+    // 头顶小嫩芽
+    this.drawBud(0, -69, body, dark, t, 0.9)
+    this.sphere(ctx, 0, -44, 24, 24, light, dark, 1.0)
+    this.face(C, f, 0, -42, 12.3, 9.4)
   }
 
   // -------------------------------------------------------------------------
-  // 物种：仙人掌宝宝
+  // 物种：仙人掌宝宝（植物拟人：仙人掌发小精灵）
   // -------------------------------------------------------------------------
   private drawCactus(C: Record<string, string>, tint: string, _accent: string, f: Face, t: number): void {
     const ctx = this.ctx
     const dark = C.bodyDark || '#3F8676'
     const light = C.bodyLight || '#B9E8D6'
-    // 小脚
-    ctx.fillStyle = '#D9A88F'
-    for (const s of [-1, 1]) {
-      ctx.beginPath()
-      ctx.ellipse(s * 12, -3, 8.5, 5.2, 0, 0, TAU)
-      ctx.fill()
-    }
-    // 圆滚滚的手臂（上下轻轻晃动）
-    const armSwing = Math.sin(t * 1.7) * 0.06
-    const armGrad = ctx.createLinearGradient(-40, -52, -22, -28)
-    armGrad.addColorStop(0, mix(tint, light, 0.35))
-    armGrad.addColorStop(1, dark)
-    for (const s of [-1, 1]) {
-      ctx.save()
-      ctx.translate(s * 25, -40)
-      ctx.rotate(s * (0.25 + armSwing))
-      ctx.fillStyle = armGrad
-      ctx.strokeStyle = hexAlpha(dark, 0.36)
-      ctx.lineWidth = 1.6
-      ctx.beginPath()
-      ctx.ellipse(s * 8, -1, 8.5, 14, 0, 0, TAU)
-      ctx.fill(); ctx.stroke()
-      ctx.restore()
-    }
-    // 柱状身体
-    const grad = ctx.createLinearGradient(-26, -82, 24, -4)
-    grad.addColorStop(0, mix(tint, light, 0.42))
-    grad.addColorStop(0.5, C.body || '#6FB8A2')
-    grad.addColorStop(1, dark)
-    ctx.fillStyle = grad
-    ctx.strokeStyle = hexAlpha(dark, 0.4)
-    ctx.lineWidth = 1.8
+    const body = C.body || '#6FB8A2'
+    // 短小躯干 + 仙人掌裙 + 短手短脚
+    this.drawChibiBody(0, -20, 24, 7, body, dark, '#F1F1E3', t)
+    // 大圆脸
+    const headGrad = ctx.createRadialGradient(-8, -50, 4, 0, -44, 29)
+    headGrad.addColorStop(0, mix(tint, light, 0.5))
+    headGrad.addColorStop(0.68, mix(body, light, 0.3))
+    headGrad.addColorStop(1, dark)
+    ctx.fillStyle = headGrad
+    ctx.strokeStyle = hexAlpha(dark, 0.34)
+    ctx.lineWidth = 1.7
     ctx.beginPath()
-    ctx.moveTo(-24, -8)
-    ctx.bezierCurveTo(-26, -74, -17, -85, 0, -85)
-    ctx.bezierCurveTo(17, -85, 26, -74, 24, -8)
-    ctx.bezierCurveTo(24, -1, -24, -1, -24, -8)
-    ctx.closePath()
+    ctx.arc(0, -44, 27, 0, TAU)
     ctx.fill(); ctx.stroke()
-    // 棱纹
-    ctx.strokeStyle = hexAlpha(light, 0.4)
-    ctx.lineWidth = 2
-    for (const rx of [-11, 0, 11]) {
+    // 仙人掌发：头顶一簇小仙人掌（带软刺）
+    for (const [dx, sy] of [[-11, 0], [11, 2]] as const) {
+      ctx.save()
+      ctx.translate(dx, -66 + sy)
+      ctx.rotate(dx * 0.02)
+      const lg = ctx.createLinearGradient(0, 0, 0, -13)
+      lg.addColorStop(0, dark)
+      lg.addColorStop(1, mix(tint, light, 0.4))
+      ctx.fillStyle = lg
+      ctx.strokeStyle = hexAlpha(dark, 0.3)
+      ctx.lineWidth = 1.1
       ctx.beginPath()
-      ctx.moveTo(rx, -79)
-      ctx.quadraticCurveTo(rx * 0.75, -42, rx * 0.92, -8)
-      ctx.stroke()
-    }
-    // 小软刺
-    ctx.strokeStyle = 'rgba(255, 250, 224, 0.8)'
-    ctx.lineWidth = 1.6
-    for (const side of [-1, 1]) {
-      for (const sy of [-62, -48, -34, -20]) {
-        const sx = side * (22 - Math.abs(sy + 84) * 0.06)
+      ctx.ellipse(0, -6, 6, 10, 0, 0, TAU)
+      ctx.fill(); ctx.stroke()
+      // 软刺
+      ctx.strokeStyle = 'rgba(255, 250, 224, 0.8)'
+      ctx.lineWidth = 1.2
+      for (const side of [-1, 1]) {
         ctx.beginPath()
-        ctx.moveTo(side * 21, sy)
-        ctx.lineTo(side * (21 + 5.5), sy - 2)
+        ctx.moveTo(side * 5, -9)
+        ctx.lineTo(side * 8, -11)
         ctx.stroke()
       }
+      ctx.restore()
     }
     // 顶部小花
     ctx.save()
-    ctx.translate(0, -86)
+    ctx.translate(0, -78)
     ctx.rotate(Math.sin(t * 1.9) * 0.06)
     for (let i = 0; i < 5; i++) {
       ctx.save()
       ctx.rotate((i / 5) * TAU)
-      const pg = ctx.createLinearGradient(0, -4, 0, -14)
+      const pg = ctx.createLinearGradient(0, -4, 0, -12)
       pg.addColorStop(0, '#FF9DB5')
       pg.addColorStop(1, '#FFD5DD')
       ctx.fillStyle = pg
       ctx.beginPath()
-      ctx.ellipse(0, -8, 5.2, 7.4, 0, 0, TAU)
+      ctx.ellipse(0, -7, 4.2, 6, 0, 0, TAU)
       ctx.fill()
       ctx.restore()
     }
     ctx.fillStyle = '#FFE08A'
     ctx.beginPath()
-    ctx.arc(0, 0, 4.4, 0, TAU)
+    ctx.arc(0, 0, 3.6, 0, TAU)
     ctx.fill()
     ctx.restore()
-    // 高光
-    ctx.fillStyle = 'rgba(255,255,255,0.22)'
-    ctx.beginPath()
-    ctx.ellipse(-15, -64, 6, 13, -0.18, 0, TAU)
-    ctx.fill()
-    this.sphere(ctx, 0, -42, 21, 34, light, dark, 0.85)
-    this.face(C, f, 0, -37, 11.2, 8.9)
+    // 鬓角发片
+    for (const s of [-1, 1]) {
+      ctx.fillStyle = mix(body, light, 0.2)
+      ctx.strokeStyle = hexAlpha(dark, 0.3)
+      ctx.lineWidth = 1.1
+      ctx.beginPath()
+      ctx.ellipse(s * 25, -33, 7, 11, s * 0.45, 0, TAU)
+      ctx.fill(); ctx.stroke()
+    }
+    this.sphere(ctx, 0, -44, 25, 25, light, dark, 1.15)
+    this.face(C, f, 0, -42, 12.5, 9.5)
   }
 }
 

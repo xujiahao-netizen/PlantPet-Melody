@@ -17,28 +17,48 @@
  */
 
 import type { AudioLinkState, PetConfig } from '../shared/types'
-import { ParticlePool } from './pet/PetParticles'
+import { ParticlePool, type ParticleKind, type MotionMode } from './pet/PetParticles'
 import { PetRenderer, hueShift, type PetDef, type PetDraw, type PetSpecies } from './pet/PetRenderer'
 import { AudioLinker } from './pet/AudioLinker'
 
 const canvas = document.getElementById('pet-canvas') as HTMLCanvasElement
 const ctx = canvas.getContext('2d')!
 
-const W = 1240
-const H = 360
+// 诊断用：把启动/运行错误暴露到 window，便于通过 CDP 排查（不影响正常使用）
+;(window as unknown as { __petErrors?: string[] }).__petErrors = []
+window.addEventListener('error', (e) => {
+  ;(window as unknown as { __petErrors?: string[] }).__petErrors?.push(String(e.message || e.error))
+})
+window.addEventListener('unhandledrejection', (e) => {
+  ;(window as unknown as { __petErrors?: string[] }).__petErrors?.push('rejection: ' + String((e as PromiseRejectionEvent).reason))
+})
+
+// 同一个页面两种形态：
+//   - 花园模式（默认）：1240×360 草地上住 4 大 16 小共 20 只
+//   - 单宠模式（#solo=1... 或 ?solo=1...）：248×300 透明小窗里只养一只（"单独拿出来用"）
+// solo 参数优先从 location.hash 读取（主进程用 hash 传参，兼容 file:// 打包环境），
+// 也兼容 location.search（开发模式 / 浏览器直接预览）。
+const rawSoloParams = new URLSearchParams(
+  (location.hash && location.hash.startsWith('#')) ? location.hash.slice(1) : location.search.slice(1)
+)
+const soloQuery = rawSoloParams.get('solo') === '1' ? rawSoloParams : null
+const W = soloQuery ? 248 : 1240
+const H = soloQuery ? 300 : 360
 const GRAVITY = 980
 
-// 高分屏适配：按 devicePixelRatio 放大画布，逻辑坐标仍为 W×H
-const dpr = Math.min(window.devicePixelRatio || 1, 2)
-canvas.width = W * dpr
-canvas.height = H * dpr
-ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+// 清晰度：超采样渲染（画布内部像素数 ≥ 物理显示像素的 2 倍），
+// 即使在 125%/150% 缩放屏或透明窗口被系统合成缩放时也能保持边缘锐利
+const dpr = Math.min(window.devicePixelRatio || 1, 3)
+const SS = Math.max(soloQuery ? 2.5 : 2, dpr)
+canvas.width = Math.round(W * SS)
+canvas.height = Math.round(H * SS)
+ctx.setTransform(SS, 0, 0, SS, 0, 0)
 
 // preload 未注入时的兜底：纯浏览器预览或桥接异常时宠物仍能正常渲染
 const noop = () => {}
 const noopSub = () => noop
 const api: typeof window.plantPet = window.plantPet ?? ({
-  petDrag: noop, petHitTest: noop, showMiniPanel: noop, showContextMenu: noop,
+  petDrag: noop, petHitTest: noop, showMiniPanel: noop, showContextMenu: noop, openSolo: noop,
   petToggle: noop, petHide: noop, petShow: noop, minimize: noop,
   closeToTray: noop, quit: noop, setClickThrough: noop,
   emitPlayerState: noop, onPetPlayerState: noopSub, onPetCommand: noopSub,
@@ -55,7 +75,7 @@ const api: typeof window.plantPet = window.plantPet ?? ({
 const DEFAULT_CONFIG: PetConfig = {
   version: '2.0.0', defaultPet: 'leaf_sprite', scale: 1, soundEnabled: true,
   physics: { gravity: 0.55, bounce: 0.42, friction: 0.92, springK: 0.08, damping: 0.82, edgeMagnet: 24 },
-  particles: { maxCount: 220, spawnRate: 1 },
+  particles: { maxCount: 420, spawnRate: 1 },
   care: { decayPerMin: 0.8, interactGain: 3.5, musicGainPerMin: 2.2 },
   pets: [],
   skins: [
@@ -191,6 +211,43 @@ const SPECIES_TONE: Record<PetSpecies, number> = {
   leaf: 0, flower: 2, sapling: 4, mushroom: 6, sprout: 1, berry: 3, clover: 5, cactus: 7
 }
 
+// ---------------------------------------------------------------------------
+// 物种常驻粒子：每只小家伙身边持续冒出的专属小特效
+// ---------------------------------------------------------------------------
+
+interface SpeciesFx {
+  kind: ParticleKind
+  color: string
+  mode: MotionMode
+  /** 发射间隔（毫秒） */
+  interval: number
+  /** 基础字号（像素，按体型缩放） */
+  size: number
+  /** 发射点高度：y = 地面 - height*scale - lift */
+  height: number
+  /** 水平散布（逻辑像素） */
+  spread: number
+}
+
+const SPECIES_FX: Record<PetSpecies, SpeciesFx> = {
+  // 绿萝叶灵：头顶时不时飘下一片嫩叶
+  leaf: { kind: 'leaf', color: '#A9D8A0', mode: 'fall', interval: 1650, size: 12, height: 98, spread: 32 },
+  // 向日葵团子：花瓣纷纷落下
+  flower: { kind: 'petal', color: '#FFD6E0', mode: 'fall', interval: 1400, size: 12, height: 100, spread: 34 },
+  // 松树苗苗：枝头冒金光
+  sapling: { kind: 'sparkle', color: '#FFF2B8', mode: 'hover', interval: 1150, size: 11, height: 80, spread: 36 },
+  // 发光蘑菇崽：伞盖周围悬浮着发光孢子
+  mushroom: { kind: 'glow', color: '#FFE9A8', mode: 'orbit', interval: 1500, size: 11, height: 58, spread: 0 },
+  // 小豆芽：嫩芽边冒出小闪光
+  sprout: { kind: 'sparkle', color: '#F2F9D8', mode: 'hover', interval: 1250, size: 10, height: 66, spread: 28 },
+  // 小莓果：偶尔飘出一颗甜甜的小爱心
+  berry: { kind: 'heart', color: '#FFC2C0', mode: 'float', interval: 2400, size: 11, height: 70, spread: 24 },
+  // 四叶草：幸运的小星星
+  clover: { kind: 'star', color: '#FFF2B8', mode: 'hover', interval: 1500, size: 10, height: 76, spread: 30 },
+  // 仙人掌宝宝：暖洋洋的金色微光
+  cactus: { kind: 'sparkle', color: '#FFF0A8', mode: 'hover', interval: 1500, size: 10, height: 74, spread: 26 }
+}
+
 let audioCtx: AudioContext | null = null
 let masterGain: GainNode | null = null
 
@@ -305,6 +362,18 @@ interface GardenPet {
   gazeY: number
   hover: boolean
   dragging: boolean
+  /** 被单独拿出去养时（out=true），花园里暂时不画也不可交互 */
+  out: boolean
+  /** 单宠小窗里的唯一标识（= 花园里的 key，用于"放回花园"时归位） */
+  soloKey: string
+  /** 下一次物种常驻粒子的发射时间（ms，0 = 尚未初始化） */
+  fxAt: number
+  /** 下一次悬停星光的时间 */
+  hoverFxAt: number
+  /** 下一次环绕光点的时间 */
+  orbitAt: number
+  /** 下一次打呼噜 Zzz 的时间 */
+  zzzAt: number
 }
 
 let cfg: PetConfig = DEFAULT_CONFIG
@@ -312,6 +381,7 @@ let skinId = 'spring'
 let skinAccent = '#F7B7C4'
 let animPaused = false
 let gardenSeed = 0
+let soloMode = false
 let particles = new ParticlePool(DEFAULT_CONFIG.particles.maxCount)
 const linker = new AudioLinker()
 let renderer: PetRenderer | null = null
@@ -372,8 +442,50 @@ function makePet(def: PetDef, big: boolean, slot: number, x: number, y: number, 
     tilt: 0, scale, phase: rng() * Math.PI * 2,
     joy: 0, sleepT: 0,
     blinkT: 1 + rng() * 4, blinkAge: -1, blinkDur: 0.16, doubleBlink: false,
-    gazeX: 0, gazeY: 0, hover: false, dragging: false
+    gazeX: 0, gazeY: 0, hover: false, dragging: false,
+    out: false, soloKey: `${def.id}#${slot}`,
+    fxAt: 0, hoverFxAt: 0, orbitAt: 0, zzzAt: 0
   }
+}
+
+/** 单宠模式：只养一只。配色/名字/体型从查询参数读取，兜底用配置里的物种设定 */
+function initSolo(q: URLSearchParams): void {
+  soloMode = true
+  const info = findSpecies(q.get('species') || q.get('id') || 'leaf')
+  const idRaw = q.get('id') || info.id
+  const conf = cfg.pets.find((p) => p.id === idRaw) ?? cfg.pets.find((p) => p.species === info.species)
+
+  let palette: Record<string, string> = { ...info.palette }
+  if (conf?.palette) palette = { ...palette, ...conf.palette }
+
+  const variant = Math.abs(parseInt(q.get('variant') || '0', 10) || 0)
+  const palRaw = q.get('palette')
+  if (palRaw) {
+    try {
+      palette = { ...palette, ...(JSON.parse(palRaw) as Record<string, string>) }
+    } catch { /* 忽略非法配色参数，用默认 */ }
+  } else if (variant > 0) {
+    palette = variantPalette(palette, ((variant * 47) % 50) - 25, 1, 1)
+  }
+
+  const name = q.get('name') || cfgName(idRaw, conf?.name ?? info.name)
+  const big = q.get('big') !== '0'
+  const scaleRaw = parseFloat(q.get('scale') || '')
+  const scale = Number.isFinite(scaleRaw) && scaleRaw > 0.8
+    ? clamp(scaleRaw, 1.1, 2.1)
+    : (big ? 1.72 : 1.52)
+
+  const def: PetDef = { id: idRaw, name, species: info.species, palette }
+  const rng = mulberry32(0x51f15e + variant * 131 + info.id.length * 17)
+  const p = makePet(def, big, 0, W / 2, H - 42, scale, rng)
+  p.variant = variant
+  p.soloKey = q.get('key') || idRaw
+  p.phase = rng() * Math.PI * 2
+  // 登场：从上方轻轻落进小窗
+  p.lift = 128
+  p.liftV = 0
+  p.fxAt = 0
+  pets.push(p)
 }
 
 /** 重建花园（首次或"换一批小家伙"）：按种子生成物种顺序与配色变体，从空中落下登场 */
@@ -422,7 +534,7 @@ function buildGarden(seedIn?: number): void {
 
 /** 绘制顺序：近的（y 大）后画；被拖拽的永远最上层 */
 function sortedPets(): GardenPet[] {
-  return [...pets].sort((a, b) => {
+  return pets.filter((p) => !p.out).sort((a, b) => {
     const ka = a.dragging ? 1e4 : a.y
     const kb = b.dragging ? 1e4 : b.y
     return ka - kb || a.slot - b.slot
@@ -434,10 +546,11 @@ function petAt(x: number, y: number): GardenPet | null {
   const order = sortedPets()
   for (let i = order.length - 1; i >= 0; i--) {
     const p = order[i]
+    // 植物拟人形态更高：命中椭圆中心上移、纵向范围加大
     const cx = p.x
-    const cy = p.y - p.lift - 44 * p.scale
+    const cy = p.y - p.lift - 52 * p.scale
     const rx = 46 * p.scale
-    const ry = 58 * p.scale
+    const ry = 68 * p.scale
     const nx = (x - cx) / rx
     const ny = (y - cy) / ry
     if (nx * nx + ny * ny <= 1) return p
@@ -559,7 +672,26 @@ window.addEventListener('blur', () => {
 canvas.addEventListener('contextmenu', (e) => {
   e.preventDefault()
   const pos = relPos(e)
-  if (petAt(pos.x, pos.y)) api.showContextMenu()
+  const hit = petAt(pos.x, pos.y)
+  if (soloMode) {
+    const p = hit ?? pets[0]
+    if (!p) return
+    api.showContextMenu({
+      id: p.def.id, species: p.def.species, name: p.def.name,
+      big: p.big, variant: p.variant, key: p.soloKey, solo: true
+    })
+    return
+  }
+  if (hit) {
+    api.showContextMenu({
+      id: hit.def.id, species: hit.def.species, name: hit.def.name,
+      big: hit.big, variant: hit.variant, scale: hit.scale,
+      key: hit.soloKey, palette: hit.def.palette, solo: false
+    })
+  } else {
+    // 右键草地：仍可打开菜单（"单独拿出来养"目录 / 换一批 / 换肤…）
+    api.showContextMenu({ solo: false })
+  }
 })
 
 // ---------------------------------------------------------------------------
@@ -590,6 +722,13 @@ api.onPetCommand('pet:switch', (detail) => {
 })
 
 api.onPetCommand('pet:shuffle', () => {
+  if (soloMode) {
+    // 单宠小窗里没有"一批"可换：当作给它换个心情
+    const p = pets[0]
+    if (p) celebrate(p)
+    particles.emit('sparkle', W / 2, H * 0.45, 10, '#FFF0A8', 'burst')
+    return
+  }
   buildGarden()
   particles.emit('sparkle', W / 2, 170, 14, '#FFF0A8')
 })
@@ -615,6 +754,35 @@ api.onPetCommand('pet:pause-anim', (detail) => {
   animPaused = !!detail
 })
 
+// 花园 ↔ 单宠小窗联动：被拿出去养的小家伙先在花园里歇着，放回花园时蹦跳着归位
+api.onPetCommand('pet:solo-out', (detail) => {
+  if (soloMode) return
+  const key = String(detail ?? '')
+  const p = pets.find((q) => q.soloKey === key)
+  if (!p || p.out) return
+  p.out = true
+  p.hover = false
+  p.dragging = false
+  if (hovered === p) hovered = null
+  if (dragPet === p) dragPet = null
+  particles.emit('sparkle', p.x, p.y - 58 * p.scale - p.lift, 8, '#FFF0A8', 'burst')
+})
+
+api.onPetCommand('pet:solo-closed', (detail) => {
+  if (soloMode) return
+  const key = String(detail ?? '')
+  const p = pets.find((q) => q.soloKey === key)
+  if (!p || !p.out) return
+  p.out = false
+  p.joy = 1
+  p.sleepT = 0
+  p.lift = 46
+  p.liftV = -120
+  particles.emit('heart', p.x, p.y - 56 * p.scale - 46, 3, '#F7C1B8', 'float')
+  particles.emit('sparkle', p.x, p.y - 60 * p.scale - 46, 6, '#FFF0A8', 'burst')
+  particles.emit('star', p.x, p.y - 60 * p.scale - 46, 3, '#F5D97A', 'burst')
+})
+
 // ---------------------------------------------------------------------------
 // 每帧更新
 // ---------------------------------------------------------------------------
@@ -628,12 +796,20 @@ function updateMusic(): void {
     const amp = (64 + energy * 105) * (0.75 + Math.random() * 0.45)
     for (let i = 0; i < pets.length; i++) {
       const p = pets[i]
-      if (p.dragging) continue
+      if (p.dragging || p.out) continue
       // 相邻的小家伙轮流踮脚，像跟着节拍轻轻蹦跶
       if ((beatCount + p.slot) % 2 === 0) {
         p.liftV = Math.max(p.liftV, amp * (p.big ? 0.85 : 0.68))
         p.joy = Math.min(1, p.joy + 0.1)
       }
+    }
+    // 踩点星光：每拍挑一两只小家伙头顶闪一下
+    const active = sortedPets()
+    for (let k = 0; k < Math.min(2, active.length); k++) {
+      const p = active[Math.floor(Math.random() * active.length)]
+      if (!p || p.dragging) continue
+      const s = p.scale
+      particles.emit('sparkle', p.x, p.y - p.lift - (66 + Math.random() * 26) * s, 1, '#FFF0A8', 'hover', 9 * (0.7 + 0.45 * s))
     }
   }
   lastBeatPhase = playing ? beatPhase : 0
@@ -644,6 +820,10 @@ function updatePets(t: number, dt: number): void {
   const swayFreq = playing ? linker.output.swayFreq : 1
 
   for (const p of pets) {
+    if (p.out) {
+      p.hover = false
+      continue
+    }
     // 水平弹簧回到站位
     if (!p.dragging) {
       p.vx += ((p.homeX - p.x) * 22 - p.vx * 7) * dt
@@ -720,24 +900,77 @@ function updatePets(t: number, dt: number): void {
 }
 
 function updateAmbient(now: number): void {
+  // —— 每只小家伙身边的物种专属粒子（叶灵飘叶 / 团子落花瓣 / 蘑菇孢子环绕 / 莓果爱心…）——
+  for (const p of pets) {
+    if (p.out) continue
+    const s = p.scale
+    if (p.fxAt === 0) {
+      // 首次：按各自相位错开，避免 20 只同时刷粒子
+      p.fxAt = now + 280 + (p.phase / (Math.PI * 2)) * 1500 + Math.random() * 400
+      p.hoverFxAt = now + Math.random() * 300
+      p.orbitAt = now + Math.random() * 900
+      p.zzzAt = now + 600
+      continue
+    }
+    const fx = SPECIES_FX[p.def.species]
+    const size = fx.size * (0.72 + 0.42 * s)
+
+    // 每只小家伙身边缓慢旋转的柔光孢子：不管什么物种都"住在光里"
+    if (now >= p.orbitAt && !p.dragging) {
+      p.orbitAt = now + 620 + Math.random() * 520
+      const glowColor = p.def.palette.glow || '#FFF0A8'
+      const orbitR = (25 + Math.random() * 13) * s + 8
+      // 每次发射 2 颗，让环绕更饱满
+      particles.emitOrbit(p.x, p.y - p.lift - 46 * s, glowColor, 2, orbitR, 9 * (0.72 + 0.42 * s))
+      particles.emitOrbit(p.x, p.y - p.lift - 46 * s, glowColor, 1, orbitR * 1.28, 7 * (0.72 + 0.42 * s))
+    }
+
+    if (now >= p.fxAt && !p.dragging) {
+      p.fxAt = now + fx.interval * (0.6 + Math.random() * 0.45)
+      if (fx.mode === 'orbit') {
+        particles.emitOrbit(p.x, p.y - p.lift - fx.height * s, fx.color, 2, (34 + Math.random() * 16) * s + 6, size)
+      } else {
+        const x = p.x + (Math.random() - 0.5) * 2 * fx.spread * s
+        const y = p.y - p.lift - fx.height * s - Math.random() * 14 * s
+        particles.emit(fx.kind, x, y, p.big ? 3 : 2, fx.color, fx.mode, size)
+      }
+    }
+
+    // 被鼠标关注时不停冒小星光
+    if (p.hover && !p.dragging && now >= p.hoverFxAt) {
+      p.hoverFxAt = now + 230 + Math.random() * 170
+      const hx = p.x + (Math.random() - 0.5) * 70 * s
+      const hy = p.y - p.lift - (52 + Math.random() * 34) * s
+      particles.emit('sparkle', hx, hy, 1, '#FFF3C4', 'hover', size)
+    }
+
+    // 打瞌睡：头顶慢悠悠飘 Zzz
+    if (p.sleepT > 38 && !p.hover && now >= p.zzzAt) {
+      p.zzzAt = now + 1700 + Math.random() * 700
+      particles.emit('zzz', p.x + 24 * s, p.y - p.lift - 92 * s, 1, '#B9C8D6', 'float', 11 * (0.72 + 0.4 * s))
+    }
+  }
+
   // 常驻柔光孢子：让花园像"住在光里"
   if (now - lastGlowAt > 2100) {
     lastGlowAt = now
-    particles.emitAmbient('glow', 30 + Math.random() * (W - 60), 110 + Math.random() * 200, '#E8F6D8')
+    particles.emitAmbient('glow', 24 + Math.random() * (W - 48), H * (0.28 + Math.random() * 0.52), '#E8F6D8')
   }
   // 随机一只小家伙身边冒一颗小星星
-  if (now - lastSparkAt > 3400) {
+  if (now - lastSparkAt > 3200) {
     lastSparkAt = now
-    const p = pets[Math.floor(Math.random() * pets.length)]
+    const list = sortedPets()
+    const p = list[Math.floor(Math.random() * list.length)]
     if (p && !p.dragging) {
-      particles.emit('sparkle', p.x + (Math.random() - 0.5) * 50, p.y - 64 * p.scale - p.lift - Math.random() * 24, 2, '#FFF3C4', 'hover')
+      particles.emit('sparkle', p.x + (Math.random() - 0.5) * 50 * p.scale, p.y - p.lift - (64 + Math.random() * 26) * p.scale, 2, '#FFF3C4', 'hover', 10 * (0.7 + 0.4 * p.scale))
     }
   }
   // 高治愈音乐：音符从随机一只头顶飘出
   if (linker.output.emitNotes && linker.state?.playing && now - lastNoteAt > 850) {
     lastNoteAt = now
-    const p = pets[Math.floor(Math.random() * pets.length)]
-    if (p) particles.emit('note', p.x + 20 * p.scale, p.y - 78 * p.scale - p.lift, 1, '#9BC7A0', 'float')
+    const list = sortedPets()
+    const p = list[Math.floor(Math.random() * list.length)]
+    if (p) particles.emit('note', p.x + 20 * p.scale, p.y - 78 * p.scale - p.lift, 1, '#9BC7A0', 'float', 16 * (0.72 + 0.36 * p.scale))
   }
 }
 
@@ -799,6 +1032,11 @@ function render(t: number): void {
     })
   }
 
+  if (soloMode) {
+    // 单宠小窗：透明背景只画这一只（无草地）
+    if (draws[0]) renderer.drawSolo(draws[0], { time: t, skinAccent })
+    return
+  }
   renderer.draw(draws, { time: t, skinAccent })
 }
 
@@ -829,10 +1067,11 @@ async function boot(): Promise<void> {
   cfg = await loadConfig()
   skinId = cfg.skins[0]?.id ?? 'spring'
   skinAccent = cfg.skins.find((s) => s.id === skinId)?.palette.accent ?? '#F7B7C4'
-  particles = new ParticlePool(Math.max(160, cfg.particles.maxCount || 200))
+  particles = new ParticlePool(Math.max(240, cfg.particles.maxCount || 300))
   renderer = new PetRenderer(ctx, W, H, cfg)
   renderer.setSkin(skinId)
-  buildGarden(1)
+  if (soloQuery) initSolo(soloQuery)
+  else buildGarden(1)
   lastFrame = performance.now()
   requestAnimationFrame(frame)
 }
