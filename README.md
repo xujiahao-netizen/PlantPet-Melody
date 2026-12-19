@@ -93,7 +93,8 @@ Click-through is on by default; the window captures the mouse only over the pet'
 
 参考对象 AI Tower 走的是**平面毛玻璃 + 微动效**路线（backdrop-filter blur、多层光晕阴影、渐变、9 组关键帧、错峰入场）。本应用在其基础上叠加它做不到的**实时生命感动效**：
 
-- **宠物窗**（`src/pet/`）：呼吸辉光环 + 双旋转光斑 + 音乐 BPM 踩点光波；水润双高光大眼；粒子引擎 v2 支持上飘/下落/爆发/环绕/光波/悬停 6 种运动，覆盖点击花瓣绽放、拖拽残影、睡眠 Zzz、行走落叶、听歌音符、常驻环境光点、踩点涟漪。全部固定对象池、零 GC 抖动。
+- **桌面小花园**（`src/pet/`）：透明宠物窗 1240×360，住着 **20 只立体感小生命**——4 只大号（绿萝叶灵 / 向日葵团子 / 松树苗苗 / 发光蘑菇崽）+ 16 只小号（8 个物种 × 各自色相变体，含小豆芽 / 小莓果 / 四叶草 / 仙人掌宝宝）。纯 Canvas2D 程序化绘制：球面受光渐变 + 顶部高光 + 底部草地反光 + 双脚接触阴影/环境遮蔽，水润双高光大眼、腮红、"ω" 小猫嘴，随呼吸轻摆、随机眨眼、视线跟随鼠标。**点击任意一只会蹦跳并响起它专属的五声音阶风铃/八音盒短句**（Web Audio 实时合成），双击唤起主窗口，拖拽可拎起整座花园；播放音乐时按 BPM 踩点轮流蹦跶、高治愈曲目间歇陶醉眯眼并飘出音符；闲置 38 秒后闭眼打瞌睡。粒子引擎 v2 支持 11 种粒子 / 6 种运动模式、固定对象池零 GC。
+- **内置治愈曲单**：随应用预装 **36 首原创程序化编曲纯音乐**（钢琴 / 八音盒 / 钢琴华尔兹 / 吉他 / 古筝 / 笛子 / 小提琴 / 二胡 / 环境氛围，均由 `scripts/gen_music.py` 以 numpy 合成并用 lameenc 编码，原创免版税）。首次启动自动复制进 `app-data/music/` 并写入曲库，全部 ≥8 分进入"治愈推荐"，离线可用。
 - **主窗口**（`src/styles/effects.css` + `BackgroundFx.vue`）：三团缓慢游走的流光光斑、漂浮音符层、毛玻璃卡片、列表错峰入场、封面呼吸光晕、进度条流光、播放键脉冲、均衡器跳动。
 - 所有动效尊重 `prefers-reduced-motion`，低打扰。
 
@@ -129,9 +130,10 @@ Click-through is on by default; the window captures the mouse only over the pet'
 │   ├── pet.ts              宠物窗主循环
 │   └── pet/                PetStateMachine / PetPhysics / PetParticles /
 │                           PetRenderer / AudioLinker
-├── pets/PetConfig.json     宠物配置（类型/皮肤/物理/护理参数）
+├── pets/PetConfig.json     宠物配置（8 物种 / 皮肤 / 粒子池参数）
 ├── public/pets/            运行时加载的配置副本
-├── scripts/pack.mjs        打包脚本
+├── seed/                   内置曲单源：manifest.json + music/*.mp3（打包进 resources/builtin-music）
+├── scripts/                pack.mjs 打包脚本 / gen_music.py 内置曲单合成器
 ├── release/                [生成] 安装包输出
 └── app-data/               [运行生成] music/ 曲库 + library.db 缓存
 ```
@@ -190,7 +192,7 @@ python -m pip install -r python/requirements.txt -i https://mirrors.aliyun.com/p
 npm run dev
 ```
 
-Vite 启动 5173 端口并自动拉起 Electron。主窗口用于播放/搜索，桌面右下角出现透明宠物。
+Vite 启动 5173 端口并自动拉起 Electron。主窗口用于播放/搜索，屏幕底部中央会出现一块透明小花园（4 只大号 + 16 只小号宠物），单击有风铃音、双击唤起主窗口、右键换肤/换一批小家伙。
 
 ### 3. 打包到桌面 180（已实测可用）
 
@@ -210,7 +212,7 @@ CSC_IDENTITY_AUTO_DISCOVERY=false npm run build
 - `PlantPet-Melody-1.0.0-portable-x64.exe` —— 免安装便携版，双击即用
 - `win-unpacked/` —— 绿色目录，内含 `PlantPet Melody.exe`，双击即用
 
-`python/` 与 `sql-wasm.wasm` 作为 extraResources 一并带入 `resources/`。曲库和缓存在首次运行时生成到 exe 同级的 `app-data/`。若只需快速验证、不装 NSIS，可单独跑 `npx electron-builder --dir` 只出绿色目录。
+`python/`、`sql-wasm.wasm` 与 `builtin-music/`（`seed/` 中的 manifest + 36 首内置 MP3）作为 extraResources 一并带入 `resources/`。曲库和缓存在首次运行时生成到 exe 同级的 `app-data/`，内置曲单在首次启动时自动导入（`meta` 表记录版本号，用户删除的曲目不会被重新塞回）。若只需快速验证、不装 NSIS，可单独跑 `npx electron-builder --dir` 只出绿色目录。
 
 ---
 
@@ -223,14 +225,14 @@ CSC_IDENTITY_AUTO_DISCOVERY=false npm run build
 | 下载进度卡住 | 支持 Range 断点续传，失败自动重试 3 次（1s/2s/4s 退避） |
 | "本地分析跳过"提示 | 未装 Python 依赖；执行 `pip install -r python/requirements.txt`。未分析时用元数据分兜底，不影响播放 |
 | 宠物不跟手 | 拖拽用屏幕位移增量，窗口由主进程 setPosition 驱动，属正常 |
-| 曲库为空 | 点击"导入本地文件夹"，或去"发现音乐"搜索合规曲目 |
+| 曲库为空 | 内置 36 首治愈曲单会在首次启动自动导入；也可点击"导入本地文件夹"，或去"发现音乐"搜索合规曲目 |
 | 多开异常 | 已加单实例锁，重复启动会自动聚焦已有窗口 |
 
 ---
 
 ## 六、扩展接口
 
-- **新增植物宠物**：在 `pets/PetConfig.json` 的 `pets` 数组追加一项（`id`/`name`/`species`/`palette`），并在 `src/pet/PetRenderer.ts` 的 `draw()` switch 中加对应 `species` 绘制方法。四个内置物种可作为模板。
+- **新增植物宠物**：在 `pets/PetConfig.json` 的 `pets` 数组追加一项（`id`/`name`/`species`/`palette`），并在 `src/pet/PetRenderer.ts` 的 `drawPet()` switch 中加对应 `species` 绘制方法。八个内置物种（leaf / flower / sapling / mushroom / sprout / berry / clover / cactus）可作为模板；多只同物种个体通过色相旋转自动生成不同配色变体。
 - **新增乐器分类**：在 `shared/types.ts` 的 `Instrument` 联合类型和 `INSTRUMENT_LABELS` 加项，`guessInstrument()` 加关键词规则。
 - **新增音源**：在 `electron/sources/` 下实现返回 `SearchResult[]` 的函数，并在 `searchAll()` 里并入。
 - **提升评分精度**：实现 `AudioFeatureProvider` 接口（如接入 Essentia 更精细的特征），传给评分器即可，无需改动调用方。

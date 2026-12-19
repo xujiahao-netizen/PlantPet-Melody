@@ -43,6 +43,14 @@
     ],
     "extraResources": [
       {
+        "from": "seed",
+        "to": "builtin-music",
+        "filter": [
+          "manifest.json",
+          "music/*.mp3"
+        ]
+      },
+      {
         "from": "python",
         "to": "python"
       },

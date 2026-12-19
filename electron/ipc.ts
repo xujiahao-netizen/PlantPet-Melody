@@ -52,14 +52,21 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.on(IPC.PET_CONTEXT_MENU, () => {
     const template: Electron.MenuItemConstructorOptions[] = [
       {
-        label: '切换宠物',
+        label: '打个招呼',
         submenu: [
           { label: '🌿 绿萝叶灵', click: () => sendToPet('pet:switch', 'leaf_sprite') },
           { label: '🌻 向日葵团子', click: () => sendToPet('pet:switch', 'flower_bud') },
           { label: '🌲 松树苗苗', click: () => sendToPet('pet:switch', 'sapling') },
-          { label: '🍄 发光蘑菇崽', click: () => sendToPet('pet:switch', 'mushroom') }
+          { label: '🍄 发光蘑菇崽', click: () => sendToPet('pet:switch', 'mushroom') },
+          { label: '🌱 小豆芽', click: () => sendToPet('pet:switch', 'sprout') },
+          { label: '🍓 小莓果', click: () => sendToPet('pet:switch', 'berry') },
+          { label: '🍀 四叶草', click: () => sendToPet('pet:switch', 'clover') },
+          { label: '🌵 仙人掌宝宝', click: () => sendToPet('pet:switch', 'cactus') },
+          { type: 'separator' },
+          { label: '✨ 全员蹦迪', click: () => sendToPet('pet:switch', 'all') }
         ]
       },
+      { label: '🎲 换一批小家伙', click: () => sendToPet(IPC.PET_SHUFFLE) },
       {
         label: '换肤',
         submenu: [

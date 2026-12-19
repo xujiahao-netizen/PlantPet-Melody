@@ -59,6 +59,8 @@ export const usePlayerStore = defineStore('player', () => {
   function broadcastPet(): void {
     const t = currentTrack.value
     const f = t?.score?.features
+    // 注意：mood 来自响应式对象，必须浅拷贝成普通数组，否则 IPC 结构化克隆会报 "could not be cloned"
+    const mood = Array.isArray(t?.score?.mood) ? [...t!.score!.mood] : []
     window.plantPet?.emitPlayerState?.({
       playing: playing.value,
       title: t?.title ?? '',
@@ -66,7 +68,7 @@ export const usePlayerStore = defineStore('player', () => {
       energy: f?.energy ?? 0.4,
       valence: f?.valence ?? 0.55,
       healingScore: t?.score?.total ?? 6,
-      mood: t?.score?.mood ?? [],
+      mood,
       tier: t?.score?.tier ?? 'backup'
     })
   }

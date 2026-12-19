@@ -169,7 +169,7 @@ export interface PetConfig {
   pets: Array<{
     id: string
     name: string
-    species: 'leaf' | 'flower' | 'sapling' | 'mushroom'
+    species: 'leaf' | 'flower' | 'sapling' | 'mushroom' | 'sprout' | 'berry' | 'clover' | 'cactus'
     palette: Record<string, string>
   }>
   skins: Array<{ id: string; name: string; seasons: string[]; palette: Record<string, string> }>
@@ -201,6 +201,7 @@ export const IPC = {
   PET_CONTEXT_MENU: 'pet:context-menu',
   PET_MINI_PANEL: 'pet:mini-panel',
   PET_SWITCH: 'pet:switch',
+  PET_SHUFFLE: 'pet:shuffle',
   PET_SKIN: 'pet:skin',
   PET_FEED: 'pet:feed',
   PET_PAUSE_ANIM: 'pet:pause-anim',

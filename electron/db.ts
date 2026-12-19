@@ -10,10 +10,11 @@
  */
 
 import initSqlJs, { type Database as SqlDatabase } from 'sql.js'
+import { createHash } from 'node:crypto'
 import path from 'node:path'
 import fs from 'node:fs'
 import { app } from 'electron'
-import type { Track } from '../shared/types'
+import type { Instrument, Track } from '../shared/types'
 
 /** 桌面 180 下的数据目录：曲目与缓存都落这里 */
 export function dataRoot(): string {
@@ -84,8 +85,109 @@ export async function initDatabase(): Promise<void> {
       json TEXT NOT NULL,
       analyzed_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS meta (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
   `)
   persist()
+}
+
+/** 读取持久化元信息（如内置曲单的预装版本） */
+function getMeta(key: string): string | null {
+  const stmt = getDb().prepare('SELECT value FROM meta WHERE key = ?')
+  stmt.bind([key])
+  let val: string | null = null
+  if (stmt.step()) val = (stmt.getAsObject().value as string) ?? null
+  stmt.free()
+  return val
+}
+
+function setMeta(key: string, value: string): void {
+  run(
+    'INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+    [key, value]
+  )
+}
+
+/** 内置曲单资源目录：开发期取 seed/，打包后取 resources/builtin-music/ */
+function builtinMusicDir(): string {
+  return app.isPackaged
+    ? path.join(process.resourcesPath, 'builtin-music')
+    : path.resolve(process.cwd(), 'seed')
+}
+
+interface ManifestTrack {
+  slug: string
+  file: string
+  title: string
+  artist?: string
+  instrument?: string
+  license?: string
+  score?: unknown
+}
+
+interface BuiltinManifest {
+  version?: string
+  tracks?: ManifestTrack[]
+}
+
+/**
+ * 预装"内置治愈曲单"：把随应用分发的原创免版税 MP3 复制进用户曲库目录并写入索引。
+ * 幂等：按 manifest.version + 曲目数记录在 meta 表，同一版本只导入一次；
+ * 用户主动删除的曲目不会被重新塞回来。升级曲单版本时会自动补入新曲。
+ */
+export function seedBuiltinMusic(): number {
+  const dir = builtinMusicDir()
+  const manifestPath = path.join(dir, 'manifest.json')
+  if (!fs.existsSync(manifestPath)) return 0
+  let manifest: BuiltinManifest
+  try {
+    manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as BuiltinManifest
+  } catch {
+    return 0
+  }
+  const list = Array.isArray(manifest.tracks) ? manifest.tracks : []
+  if (!list.length) return 0
+  const seedVersion = `v${manifest.version ?? '1'}:${list.length}`
+  if (getMeta('builtin_seed_version') === seedVersion) return 0
+
+  const targetDir = musicDir()
+  const base = Date.now()
+  let added = 0
+  list.forEach((m, i) => {
+    if (!m || !m.file || !m.slug) return
+    const src = path.join(dir, 'music', m.file)
+    if (!fs.existsSync(src)) return
+    try {
+      const dest = path.join(targetDir, m.file)
+      const srcSize = fs.statSync(src).size
+      if (!fs.existsSync(dest) || fs.statSync(dest).size !== srcSize) {
+        fs.copyFileSync(src, dest)
+      }
+      const size = fs.statSync(dest).size
+      const id = createHash('sha1').update(`builtin:${m.slug}`).digest('hex').slice(0, 12)
+      upsertTrack({
+        id,
+        title: m.title || m.file.replace(/\.[^.]+$/, ''),
+        artist: m.artist || '植语小乐队',
+        instrument: (m.instrument as Instrument) || 'piano',
+        filePath: dest,
+        mime: 'audio/mpeg',
+        size,
+        source: 'builtin',
+        sourceUrl: '',
+        license: m.license || '原创免版税 · 内置曲目',
+        addedAt: base - (list.length - i) * 1000,
+        score: m.score as Track['score']
+      })
+      added++
+    } catch {
+      // 单曲导入失败不影响其余曲目
+    }
+  })
+  if (added > 0) setMeta('builtin_seed_version', seedVersion)
+  return added
 }
 
 function getDb(): SqlDatabase {

@@ -4,12 +4,26 @@
  * 业务能力（检索/下载/分析/曲库）下沉到独立模块，由 ipc.ts 统一接线。
  */
 
-import { app, BrowserWindow, Menu, Tray, nativeImage, protocol, net } from 'electron'
+import { app, BrowserWindow, Menu, Tray, nativeImage, protocol } from 'electron'
 import path from 'node:path'
+import fs from 'node:fs'
+import { Readable } from 'node:stream'
 import { IPC } from '../shared/types'
 import { registerIpc } from './ipc'
 import { createPetWindow, togglePet } from './petWindow'
-import { initDatabase, listTracks } from './db'
+import { initDatabase, listTracks, seedBuiltinMusic } from './db'
+
+// 自定义协议必须在 app ready 之前声明特权：standard 让 URL 正常解析宿主/路径，
+// stream 允许 <audio> 以流式（含 Range 分片）加载本地音频，secure 避免被当作不安全源。
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: IPC.MEDIA_PROTOCOL,
+    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true }
+  }
+])
+
+// 桌面音乐应用：启动即自动播放内置曲单，不因自动播放策略静音
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
 
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
@@ -47,14 +61,59 @@ function createMainWindow(): void {
   })
 }
 
-/** 注册 plantmusic:// 自定义协议：把本地文件以流式响应喂给 <audio> */
+/** 注册 plantmusic:// 自定义协议：把本地文件以流式响应（支持 Range 分片，可拖动进度）喂给 <audio> */
 function registerMediaProtocol(): void {
   protocol.handle(IPC.MEDIA_PROTOCOL, (request) => {
+    try {
       const url = new URL(request.url)
-      const id = decodeURIComponent(url.pathname.slice(1))
+      // 标准协议会把 plantmusic:///<id> 规范化为 plantmusic://<id>/（id 落到 host）；
+      // 新格式 plantmusic://track/<id> 则把 id 放在 pathname，两种都兼容
+      let id = decodeURIComponent(url.pathname.replace(/^\/+/, ''))
+      if (!id) id = decodeURIComponent(url.hostname)
       const track = listTracks().find((t) => t.id === id)
       if (!track) return new Response('Not Found', { status: 404 })
-    return net.fetch(`file:///${path.resolve(track.filePath).replace(/\\/g, '/')}`)
+
+      const filePath = path.resolve(track.filePath)
+      let stat: fs.Stats
+      try {
+        stat = fs.statSync(filePath)
+      } catch {
+        return new Response('Not Found', { status: 404 })
+      }
+      const mime = track.mime || 'audio/mpeg'
+      const range = request.headers.get('Range')
+      if (range) {
+        const m = /bytes=(\d*)-(\d*)/.exec(range)
+        let start = m && m[1] ? Number(m[1]) : 0
+        let end = m && m[2] ? Number(m[2]) : stat.size - 1
+        if (!Number.isFinite(start) || start < 0) start = 0
+        if (!Number.isFinite(end) || end >= stat.size) end = stat.size - 1
+        if (start > end) {
+          return new Response('', { status: 416, headers: { 'Content-Range': `bytes */${stat.size}` } })
+        }
+        const stream = Readable.toWeb(fs.createReadStream(filePath, { start, end })) as unknown as ReadableStream
+        return new Response(stream, {
+          status: 206,
+          headers: {
+            'Content-Type': mime,
+            'Content-Length': String(end - start + 1),
+            'Content-Range': `bytes ${start}-${end}/${stat.size}`,
+            'Accept-Ranges': 'bytes'
+          }
+        })
+      }
+      const stream = Readable.toWeb(fs.createReadStream(filePath)) as unknown as ReadableStream
+      return new Response(stream, {
+        status: 200,
+        headers: {
+          'Content-Type': mime,
+          'Content-Length': String(stat.size),
+          'Accept-Ranges': 'bytes'
+        }
+      })
+    } catch (err) {
+      return new Response(`Bad Request: ${err instanceof Error ? err.message : ''}`, { status: 400 })
+    }
   })
 }
 
@@ -89,6 +148,8 @@ if (!gotLock) {
   app.whenReady().then(async () => {
     // sql.js 需加载 wasm，先初始化数据库再注册依赖它的 IPC
     await initDatabase()
+    // 首次启动（或曲单升级）时把随应用预装的原创治愈曲单导入曲库
+    seedBuiltinMusic()
     registerMediaProtocol()
     registerIpc({
       getMainWindow: () => mainWindow,

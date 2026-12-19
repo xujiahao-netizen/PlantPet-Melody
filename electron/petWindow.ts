@@ -10,20 +10,23 @@ import { app, BrowserWindow, ipcMain, screen } from 'electron'
 import path from 'node:path'
 import { IPC } from '../shared/types'
 
-const PET_W = 200
-const PET_H = 220
+/** 宠物花园窗口尺寸：与渲染端 src/pet.ts 的 W×H 保持一致 */
+const PET_W = 1240
+const PET_H = 360
 let petWindow: BrowserWindow | null = null
 let clickThrough = true
 
 export function createPetWindow(): BrowserWindow {
   if (petWindow) return petWindow
 
-  const display = screen.getPrimaryDisplay().workAreaSize
+  const area = screen.getPrimaryDisplay().workArea
+  const width = Math.min(PET_W, Math.max(320, area.width - 40))
+  const height = Math.min(PET_H, Math.max(220, area.height - 40))
   petWindow = new BrowserWindow({
-    width: PET_W,
-    height: PET_H,
-    x: display.width - PET_W - 60,
-    y: display.height - PET_H - 80,
+    width,
+    height,
+    x: Math.round(area.x + (area.width - width) / 2),
+    y: Math.round(area.y + area.height - height - 12),
     transparent: true,
     frame: false,
     alwaysOnTop: true,
@@ -47,6 +50,8 @@ export function createPetWindow(): BrowserWindow {
   // 初始为穿透状态
   petWindow.setIgnoreMouseEvents(true, { forward: true })
   petWindow.setAlwaysOnTop(true, 'screen-saver')
+  // 花园窗口不抢占焦点，点击/拖拽时不打断当前正在使用的程序
+  petWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
 
   return petWindow
 }

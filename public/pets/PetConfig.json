@@ -1,8 +1,8 @@
 {
-  "version": "1.0.0",
+  "version": "2.0.0",
   "defaultPet": "leaf_sprite",
   "scale": 1.0,
-  "soundEnabled": false,
+  "soundEnabled": true,
   "physics": {
     "gravity": 0.55,
     "bounce": 0.42,
@@ -12,7 +12,7 @@
     "edgeMagnet": 24
   },
   "particles": {
-    "maxCount": 120,
+    "maxCount": 220,
     "spawnRate": 1
   },
   "care": {
@@ -71,6 +71,58 @@
         "cheek": "#F6B4AB",
         "eye": "#4A3230",
         "glow": "#FFE9A8"
+      }
+    },
+    {
+      "id": "sprout",
+      "name": "小豆芽",
+      "species": "sprout",
+      "palette": {
+        "body": "#CFE2A4",
+        "bodyLight": "#E4EFC4",
+        "bodyDark": "#8EAE63",
+        "cheek": "#F4B8AE",
+        "eye": "#44502F",
+        "glow": "#F2F9D8"
+      }
+    },
+    {
+      "id": "berry",
+      "name": "小莓果",
+      "species": "berry",
+      "palette": {
+        "body": "#F0707E",
+        "bodyLight": "#FFB3B8",
+        "bodyDark": "#C94F63",
+        "cheek": "#FFC2C0",
+        "eye": "#4A2A30",
+        "glow": "#FFE0E4"
+      }
+    },
+    {
+      "id": "clover",
+      "name": "四叶草",
+      "species": "clover",
+      "palette": {
+        "body": "#63AD7F",
+        "bodyLight": "#B7E4B0",
+        "bodyDark": "#3F7A55",
+        "cheek": "#F5B3AE",
+        "eye": "#2F4A3A",
+        "glow": "#DCF6D2"
+      }
+    },
+    {
+      "id": "cactus",
+      "name": "仙人掌宝宝",
+      "species": "cactus",
+      "palette": {
+        "body": "#6FB8A2",
+        "bodyLight": "#B9E8D6",
+        "bodyDark": "#3F8676",
+        "cheek": "#F3B0A6",
+        "eye": "#2F4A44",
+        "glow": "#DFF8EC"
       }
     }
   ],

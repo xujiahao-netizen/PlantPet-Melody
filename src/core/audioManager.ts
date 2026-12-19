@@ -53,7 +53,8 @@ export class AudioManager {
     if (this.ctx?.state === 'suspended') void this.ctx.resume()
 
     const switchSrc = () => {
-      this.audio.src = `plantmusic:///${encodeURIComponent(track.id)}`
+      // 标准协议下 plantmusic://track/<id> 会把 id 解析为 pathname（plantmusic:///<id> 会被规范化成 host，取不到 id）
+      this.audio.src = `plantmusic://track/${encodeURIComponent(track.id)}`
       void this.audio.play().catch((e) => console.warn('播放失败', e))
       this.fadeIn(900)
     }

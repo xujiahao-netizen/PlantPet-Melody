@@ -1,0 +1,1412 @@
+{
+  "version": "1.0.0",
+  "album": "植语 · 内置治愈曲单",
+  "artist": "植语小乐队",
+  "description": "36 首原创程序化编曲治愈纯音乐，随应用预装，无需联网。",
+  "tracks": [
+    {
+      "slug": "morning-dew",
+      "file": "01-morning-dew.mp3",
+      "title": "晨露微光",
+      "subtitle": "Morning Dew",
+      "artist": "植语小乐队",
+      "instrument": "piano",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 9.3,
+        "tier": "featured",
+        "mood": [
+          "治愈",
+          "清亮"
+        ],
+        "instruments": [
+          "piano"
+        ],
+        "scenes": [
+          "清晨",
+          "独处"
+        ],
+        "reasons": [
+          "大调五声音阶，明亮而不刺耳",
+          "中慢速 66 BPM 分解和弦",
+          "内置原创 · 毛毡钢琴音色",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 66,
+          "energy": 0.28,
+          "valence": 0.78,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 43.64
+    },
+    {
+      "slug": "wind-on-leaves",
+      "file": "02-wind-on-leaves.mp3",
+      "title": "叶尖的风",
+      "subtitle": "Wind on Leaves",
+      "artist": "植语小乐队",
+      "instrument": "piano",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 9.2,
+        "tier": "featured",
+        "mood": [
+          "治愈",
+          "空灵"
+        ],
+        "instruments": [
+          "piano"
+        ],
+        "scenes": [
+          "午后",
+          "阅读"
+        ],
+        "reasons": [
+          "利底亚调式带来微光般的色彩",
+          "72 BPM 呼吸感节奏",
+          "内置原创 · 毛毡钢琴音色",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 72,
+          "energy": 0.3,
+          "valence": 0.76,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 40.0
+    },
+    {
+      "slug": "after-the-rain",
+      "file": "03-after-the-rain.mp3",
+      "title": "雨后窗台",
+      "subtitle": "After the Rain",
+      "artist": "植语小乐队",
+      "instrument": "piano",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 9.4,
+        "tier": "featured",
+        "mood": [
+          "宁静",
+          "治愈"
+        ],
+        "instruments": [
+          "piano"
+        ],
+        "scenes": [
+          "雨天",
+          "窗边"
+        ],
+        "reasons": [
+          "60 BPM 慢板与细雨织体",
+          "大调进行温暖稳定",
+          "内置原创 · 毛毡钢琴 + 雨声",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 60,
+          "energy": 0.24,
+          "valence": 0.74,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 48.0
+    },
+    {
+      "slug": "cloud-nap",
+      "file": "04-cloud-nap.mp3",
+      "title": "云端小憩",
+      "subtitle": "Cloud Nap",
+      "artist": "植语小乐队",
+      "instrument": "piano",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 9.5,
+        "tier": "featured",
+        "mood": [
+          "安心",
+          "甜梦"
+        ],
+        "instruments": [
+          "piano"
+        ],
+        "scenes": [
+          "午后",
+          "小憩"
+        ],
+        "reasons": [
+          "58 BPM 慢速律动",
+          "柔和五声旋律易入眠",
+          "内置原创 · 毛毡钢琴音色",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 58,
+          "energy": 0.22,
+          "valence": 0.8,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 49.66
+    },
+    {
+      "slug": "garden-path",
+      "file": "05-garden-path.mp3",
+      "title": "小径漫步",
+      "subtitle": "Garden Path",
+      "artist": "植语小乐队",
+      "instrument": "piano",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 9.0,
+        "tier": "featured",
+        "mood": [
+          "温暖",
+          "轻快"
+        ],
+        "instruments": [
+          "piano"
+        ],
+        "scenes": [
+          "午后",
+          "散步"
+        ],
+        "reasons": [
+          "70 BPM 轻快而不急促",
+          "大调进行带来暖意",
+          "内置原创 · 毛毡钢琴音色",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 70,
+          "energy": 0.34,
+          "valence": 0.8,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 41.14
+    },
+    {
+      "slug": "afternoon-pages",
+      "file": "06-afternoon-pages.mp3",
+      "title": "午后书页",
+      "subtitle": "Afternoon Pages",
+      "artist": "植语小乐队",
+      "instrument": "piano",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 9.1,
+        "tier": "featured",
+        "mood": [
+          "宁静",
+          "专注"
+        ],
+        "instruments": [
+          "piano"
+        ],
+        "scenes": [
+          "阅读",
+          "学习"
+        ],
+        "reasons": [
+          "64 BPM 平稳节奏适合阅读",
+          "和声走向柔和少跳进",
+          "内置原创 · 毛毡钢琴音色",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 64,
+          "energy": 0.26,
+          "valence": 0.74,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 45.0
+    },
+    {
+      "slug": "moonlight-lullaby",
+      "file": "07-moonlight-lullaby.mp3",
+      "title": "月光摇篮",
+      "subtitle": "Moonlight Lullaby",
+      "artist": "植语小乐队",
+      "instrument": "piano",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 9.6,
+        "tier": "featured",
+        "mood": [
+          "甜梦",
+          "安心"
+        ],
+        "instruments": [
+          "piano"
+        ],
+        "scenes": [
+          "睡前",
+          "夜晚"
+        ],
+        "reasons": [
+          "56 BPM 摇篮曲速度",
+          "低亮度音色与长混响",
+          "内置原创 · 睡前陪伴",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 56,
+          "energy": 0.2,
+          "valence": 0.78,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 51.43
+    },
+    {
+      "slug": "goodnight-grove",
+      "file": "08-goodnight-grove.mp3",
+      "title": "晚安小森林",
+      "subtitle": "Goodnight Grove",
+      "artist": "植语小乐队",
+      "instrument": "piano",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 9.5,
+        "tier": "featured",
+        "mood": [
+          "安心",
+          "治愈"
+        ],
+        "instruments": [
+          "piano"
+        ],
+        "scenes": [
+          "睡前",
+          "冥想"
+        ],
+        "reasons": [
+          "54 BPM 极慢板",
+          "微风织体与暖钢琴",
+          "内置原创 · 夜间安抚",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 54,
+          "energy": 0.18,
+          "valence": 0.72,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 53.33
+    },
+    {
+      "slug": "stars-in-musicbox",
+      "file": "09-stars-in-musicbox.mp3",
+      "title": "八音盒里的星星",
+      "subtitle": "Stars in a Music Box",
+      "artist": "植语小乐队",
+      "instrument": "musicbox",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 9.2,
+        "tier": "featured",
+        "mood": [
+          "甜梦",
+          "治愈"
+        ],
+        "instruments": [
+          "musicbox"
+        ],
+        "scenes": [
+          "睡前",
+          "独处"
+        ],
+        "reasons": [
+          "八音盒清亮泛音",
+          "大调五声音阶童趣旋律",
+          "内置原创 · 星光感点缀",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 76,
+          "energy": 0.32,
+          "valence": 0.84,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 37.89
+    },
+    {
+      "slug": "firefly-waltz",
+      "file": "10-firefly-waltz.mp3",
+      "title": "萤火虫圆舞",
+      "subtitle": "Firefly Waltz",
+      "artist": "植语小乐队",
+      "instrument": "musicbox",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 9.1,
+        "tier": "featured",
+        "mood": [
+          "温暖",
+          "轻快"
+        ],
+        "instruments": [
+          "musicbox"
+        ],
+        "scenes": [
+          "夜晚",
+          "独处"
+        ],
+        "reasons": [
+          "3/4 拍圆舞曲律动",
+          "蓬-恰-恰轻柔伴奏",
+          "内置原创 · 八音盒主奏",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 78,
+          "energy": 0.34,
+          "valence": 0.82,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 36.92
+    },
+    {
+      "slug": "candy-dream",
+      "file": "11-candy-dream.mp3",
+      "title": "糖果色的梦",
+      "subtitle": "Candy Dream",
+      "artist": "植语小乐队",
+      "instrument": "musicbox",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 9.0,
+        "tier": "featured",
+        "mood": [
+          "甜梦",
+          "轻快"
+        ],
+        "instruments": [
+          "musicbox"
+        ],
+        "scenes": [
+          "小憩",
+          "独处"
+        ],
+        "reasons": [
+          "轻快八音盒旋律",
+          "中速 72 BPM",
+          "内置原创 · 甜美音色",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 72,
+          "energy": 0.36,
+          "valence": 0.85,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 40.0
+    },
+    {
+      "slug": "moon-boat",
+      "file": "12-moon-boat.mp3",
+      "title": "月亮船",
+      "subtitle": "Moon Boat",
+      "artist": "植语小乐队",
+      "instrument": "musicbox",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 9.4,
+        "tier": "featured",
+        "mood": [
+          "甜梦",
+          "安心"
+        ],
+        "instruments": [
+          "musicbox"
+        ],
+        "scenes": [
+          "睡前",
+          "夜晚"
+        ],
+        "reasons": [
+          "3/4 拍轻轻摇晃感",
+          "68 BPM 摇篮节奏",
+          "内置原创 · 八音盒圆舞曲",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 68,
+          "energy": 0.24,
+          "valence": 0.8,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 42.35
+    },
+    {
+      "slug": "pixie-afternoon",
+      "file": "13-pixie-afternoon.mp3",
+      "title": "小精灵的午后",
+      "subtitle": "Pixie Afternoon",
+      "artist": "植语小乐队",
+      "instrument": "musicbox",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 9.0,
+        "tier": "featured",
+        "mood": [
+          "轻快",
+          "治愈"
+        ],
+        "instruments": [
+          "musicbox"
+        ],
+        "scenes": [
+          "午后",
+          "独处"
+        ],
+        "reasons": [
+          "跳跃的高音八音盒",
+          "74 BPM 活泼不吵",
+          "内置原创 · 午后小曲",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 74,
+          "energy": 0.37,
+          "valence": 0.84,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 38.92
+    },
+    {
+      "slug": "rock-a-bye-sprout",
+      "file": "14-rock-a-bye-sprout.mp3",
+      "title": "摇啊摇，小芽苞",
+      "subtitle": "Rock-a-bye Sprout",
+      "artist": "植语小乐队",
+      "instrument": "musicbox",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 9.5,
+        "tier": "featured",
+        "mood": [
+          "甜梦",
+          "安心"
+        ],
+        "instruments": [
+          "musicbox"
+        ],
+        "scenes": [
+          "睡前",
+          "摇篮"
+        ],
+        "reasons": [
+          "64 BPM 摇篮速度",
+          "五声旋律温柔收束",
+          "内置原创 · 八音盒圆舞曲",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 64,
+          "energy": 0.22,
+          "valence": 0.8,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 45.0
+    },
+    {
+      "slug": "lakeside-noon",
+      "file": "15-lakeside-noon.mp3",
+      "title": "湖边的午后",
+      "subtitle": "Lakeside Noon",
+      "artist": "植语小乐队",
+      "instrument": "guitar",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 9.1,
+        "tier": "featured",
+        "mood": [
+          "温暖",
+          "放松"
+        ],
+        "instruments": [
+          "guitar"
+        ],
+        "scenes": [
+          "午后",
+          "阅读"
+        ],
+        "reasons": [
+          "尼龙吉他指弹分解",
+          "大调进行温暖舒展",
+          "内置原创 · 原声吉他",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 72,
+          "energy": 0.32,
+          "valence": 0.8,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 40.0
+    },
+    {
+      "slug": "sun-on-shoulder",
+      "file": "16-sun-on-shoulder.mp3",
+      "title": "阳光落在肩上",
+      "subtitle": "Sun on Your Shoulder",
+      "artist": "植语小乐队",
+      "instrument": "guitar",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 9.0,
+        "tier": "featured",
+        "mood": [
+          "温暖",
+          "轻快"
+        ],
+        "instruments": [
+          "guitar"
+        ],
+        "scenes": [
+          "清晨",
+          "散步"
+        ],
+        "reasons": [
+          "78 BPM 轻快指弹",
+          "明亮大调旋律",
+          "内置原创 · 原声吉他",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 78,
+          "energy": 0.38,
+          "valence": 0.84,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 36.92
+    },
+    {
+      "slug": "slow-little-town",
+      "file": "17-slow-little-town.mp3",
+      "title": "慢悠悠的小镇",
+      "subtitle": "Slow Little Town",
+      "artist": "植语小乐队",
+      "instrument": "guitar",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 9.2,
+        "tier": "featured",
+        "mood": [
+          "治愈",
+          "宁静"
+        ],
+        "instruments": [
+          "guitar"
+        ],
+        "scenes": [
+          "独处",
+          "午后"
+        ],
+        "reasons": [
+          "五声音阶更显松弛",
+          "70 BPM 不疾不徐",
+          "内置原创 · 原声吉他",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 70,
+          "energy": 0.3,
+          "valence": 0.78,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 41.14
+    },
+    {
+      "slug": "wheatfield-stroll",
+      "file": "18-wheatfield-stroll.mp3",
+      "title": "麦田散步",
+      "subtitle": "Wheatfield Stroll",
+      "artist": "植语小乐队",
+      "instrument": "guitar",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 8.9,
+        "tier": "featured",
+        "mood": [
+          "轻快",
+          "温暖"
+        ],
+        "instruments": [
+          "guitar"
+        ],
+        "scenes": [
+          "午后",
+          "散步"
+        ],
+        "reasons": [
+          "指弹低音稳健",
+          "74 BPM 自在步频",
+          "内置原创 · 原声吉他",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 74,
+          "energy": 0.38,
+          "valence": 0.82,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 38.92
+    },
+    {
+      "slug": "song-by-window",
+      "file": "19-song-by-window.mp3",
+      "title": "木窗边的歌",
+      "subtitle": "Song by the Wooden Window",
+      "artist": "植语小乐队",
+      "instrument": "guitar",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 9.1,
+        "tier": "featured",
+        "mood": [
+          "温暖",
+          "怀旧"
+        ],
+        "instruments": [
+          "guitar"
+        ],
+        "scenes": [
+          "窗边",
+          "阅读"
+        ],
+        "reasons": [
+          "66 BPM 慢速指弹",
+          "轻风织体",
+          "内置原创 · 原声吉他",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 66,
+          "energy": 0.26,
+          "valence": 0.74,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 43.64
+    },
+    {
+      "slug": "bamboo-breeze",
+      "file": "20-bamboo-breeze.mp3",
+      "title": "竹林清风",
+      "subtitle": "Bamboo Breeze",
+      "artist": "植语小乐队",
+      "instrument": "guzheng",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 9.3,
+        "tier": "featured",
+        "mood": [
+          "宁静",
+          "治愈"
+        ],
+        "instruments": [
+          "guzheng"
+        ],
+        "scenes": [
+          "阅读",
+          "冥想"
+        ],
+        "reasons": [
+          "五声音阶古筝旋律",
+          "刮奏带出竹叶沙沙感",
+          "内置原创 · 古筝拨弦合成",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 66,
+          "energy": 0.28,
+          "valence": 0.78,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 43.64
+    },
+    {
+      "slug": "cloud-water-ballad",
+      "file": "21-cloud-water-ballad.mp3",
+      "title": "云水谣",
+      "subtitle": "Cloud & Water Ballad",
+      "artist": "植语小乐队",
+      "instrument": "guzheng",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 9.4,
+        "tier": "featured",
+        "mood": [
+          "空灵",
+          "宁静"
+        ],
+        "instruments": [
+          "guzheng"
+        ],
+        "scenes": [
+          "冥想",
+          "瑜伽"
+        ],
+        "reasons": [
+          "60 BPM 慢速古筝",
+          "长混响留白",
+          "内置原创 · 古筝拨弦合成",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 60,
+          "energy": 0.22,
+          "valence": 0.74,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 48.0
+    },
+    {
+      "slug": "lotus-pond-moon",
+      "file": "22-lotus-pond-moon.mp3",
+      "title": "荷塘月色",
+      "subtitle": "Lotus Pond Moon",
+      "artist": "植语小乐队",
+      "instrument": "guzheng",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 9.2,
+        "tier": "featured",
+        "mood": [
+          "宁静",
+          "空灵"
+        ],
+        "instruments": [
+          "guzheng"
+        ],
+        "scenes": [
+          "夜晚",
+          "冥想"
+        ],
+        "reasons": [
+          "羽调式五声旋律",
+          "62 BPM 从容节律",
+          "内置原创 · 古筝拨弦合成",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 62,
+          "energy": 0.22,
+          "valence": 0.6,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 46.45
+    },
+    {
+      "slug": "mountain-mist",
+      "file": "23-mountain-mist.mp3",
+      "title": "山居晨雾",
+      "subtitle": "Mountain Morning Mist",
+      "artist": "植语小乐队",
+      "instrument": "guzheng",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 9.5,
+        "tier": "featured",
+        "mood": [
+          "空灵",
+          "宁静"
+        ],
+        "instruments": [
+          "guzheng"
+        ],
+        "scenes": [
+          "清晨",
+          "冥想"
+        ],
+        "reasons": [
+          "58 BPM 极慢古筝",
+          "山风织体",
+          "内置原创 · 古筝拨弦合成",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 58,
+          "energy": 0.2,
+          "valence": 0.72,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 49.66
+    },
+    {
+      "slug": "windbell-grass",
+      "file": "24-windbell-grass.mp3",
+      "title": "风铃草",
+      "subtitle": "Windbell Grass",
+      "artist": "植语小乐队",
+      "instrument": "flute",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 9.2,
+        "tier": "featured",
+        "mood": [
+          "清亮",
+          "治愈"
+        ],
+        "instruments": [
+          "flute"
+        ],
+        "scenes": [
+          "清晨",
+          "独处"
+        ],
+        "reasons": [
+          "竹笛气声与颤音",
+          "68 BPM 悠扬旋律",
+          "内置原创 · 竹笛合成",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 68,
+          "energy": 0.28,
+          "valence": 0.8,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 42.35
+    },
+    {
+      "slug": "valley-echo",
+      "file": "25-valley-echo.mp3",
+      "title": "山谷回声",
+      "subtitle": "Valley Echo",
+      "artist": "植语小乐队",
+      "instrument": "flute",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 9.4,
+        "tier": "featured",
+        "mood": [
+          "空灵",
+          "宁静"
+        ],
+        "instruments": [
+          "flute"
+        ],
+        "scenes": [
+          "冥想",
+          "清晨"
+        ],
+        "reasons": [
+          "五声笛声如回声",
+          "长混响空谷感",
+          "内置原创 · 竹笛合成",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 62,
+          "energy": 0.22,
+          "valence": 0.76,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 46.45
+    },
+    {
+      "slug": "morning-haze",
+      "file": "26-morning-haze.mp3",
+      "title": "清晨的雾",
+      "subtitle": "Morning Haze",
+      "artist": "植语小乐队",
+      "instrument": "flute",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 9.3,
+        "tier": "featured",
+        "mood": [
+          "宁静",
+          "治愈"
+        ],
+        "instruments": [
+          "flute"
+        ],
+        "scenes": [
+          "清晨",
+          "学习"
+        ],
+        "reasons": [
+          "66 BPM 舒缓笛声",
+          "晨风织体",
+          "内置原创 · 竹笛合成",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 66,
+          "energy": 0.24,
+          "valence": 0.76,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 43.64
+    },
+    {
+      "slug": "paper-plane",
+      "file": "27-paper-plane.mp3",
+      "title": "纸飞机",
+      "subtitle": "Paper Plane",
+      "artist": "植语小乐队",
+      "instrument": "flute",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 9.0,
+        "tier": "featured",
+        "mood": [
+          "轻快",
+          "治愈"
+        ],
+        "instruments": [
+          "flute"
+        ],
+        "scenes": [
+          "午后",
+          "学习"
+        ],
+        "reasons": [
+          "72 BPM 轻盈竹笛",
+          "旋律上扬有飞翔感",
+          "内置原创 · 竹笛合成",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 72,
+          "energy": 0.34,
+          "valence": 0.82,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 40.0
+    },
+    {
+      "slug": "dandelion-journey",
+      "file": "28-dandelion-journey.mp3",
+      "title": "蒲公英的旅行",
+      "subtitle": "Dandelion Journey",
+      "artist": "植语小乐队",
+      "instrument": "violin",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 9.2,
+        "tier": "featured",
+        "mood": [
+          "温暖",
+          "治愈"
+        ],
+        "instruments": [
+          "violin"
+        ],
+        "scenes": [
+          "午后",
+          "独处"
+        ],
+        "reasons": [
+          "柔弦小提琴主旋律",
+          "钢琴分解和弦衬托",
+          "内置原创 · 弦乐合成",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 64,
+          "energy": 0.28,
+          "valence": 0.78,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 45.0
+    },
+    {
+      "slug": "stars-in-teacup",
+      "file": "29-stars-in-teacup.mp3",
+      "title": "星星落进茶杯",
+      "subtitle": "Stars in a Teacup",
+      "artist": "植语小乐队",
+      "instrument": "violin",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 9.4,
+        "tier": "featured",
+        "mood": [
+          "温暖",
+          "甜梦"
+        ],
+        "instruments": [
+          "violin"
+        ],
+        "scenes": [
+          "夜晚",
+          "阅读"
+        ],
+        "reasons": [
+          "60 BPM 慢弦乐",
+          "梦幻和声进行",
+          "内置原创 · 弦乐合成",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 60,
+          "energy": 0.24,
+          "valence": 0.76,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 48.0
+    },
+    {
+      "slug": "gentle-wind",
+      "file": "30-gentle-wind.mp3",
+      "title": "温柔的风",
+      "subtitle": "Gentle Wind",
+      "artist": "植语小乐队",
+      "instrument": "violin",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 9.5,
+        "tier": "featured",
+        "mood": [
+          "温柔",
+          "安心"
+        ],
+        "instruments": [
+          "violin"
+        ],
+        "scenes": [
+          "睡前",
+          "冥想"
+        ],
+        "reasons": [
+          "58 BPM 慢板弦乐",
+          "轻风织体与钢琴",
+          "内置原创 · 弦乐合成",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 58,
+          "energy": 0.2,
+          "valence": 0.74,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 49.66
+    },
+    {
+      "slug": "cloud-of-home",
+      "file": "31-cloud-of-home.mp3",
+      "title": "故乡的云",
+      "subtitle": "Cloud of Home",
+      "artist": "植语小乐队",
+      "instrument": "erhu",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 9.1,
+        "tier": "featured",
+        "mood": [
+          "怀旧",
+          "温柔"
+        ],
+        "instruments": [
+          "erhu"
+        ],
+        "scenes": [
+          "夜晚",
+          "独处"
+        ],
+        "reasons": [
+          "羽调五声二胡旋律",
+          "60 BPM 娓娓道来",
+          "内置原创 · 二胡合成",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 60,
+          "energy": 0.24,
+          "valence": 0.56,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 48.0
+    },
+    {
+      "slug": "osmanthus-courtyard",
+      "file": "32-osmanthus-courtyard.mp3",
+      "title": "小院桂花",
+      "subtitle": "Osmanthus Courtyard",
+      "artist": "植语小乐队",
+      "instrument": "erhu",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 9.2,
+        "tier": "featured",
+        "mood": [
+          "温暖",
+          "怀旧"
+        ],
+        "instruments": [
+          "erhu"
+        ],
+        "scenes": [
+          "午后",
+          "独处"
+        ],
+        "reasons": [
+          "宫调五声二胡",
+          "古筝分解和弦伴奏",
+          "内置原创 · 二胡合成",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 64,
+          "energy": 0.28,
+          "valence": 0.72,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 45.0
+    },
+    {
+      "slug": "forest-breathing",
+      "file": "33-forest-breathing.mp3",
+      "title": "森林呼吸",
+      "subtitle": "Forest Breathing",
+      "artist": "植语小乐队",
+      "instrument": "other",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 9.4,
+        "tier": "featured",
+        "mood": [
+          "空灵",
+          "宁静"
+        ],
+        "instruments": [
+          "other"
+        ],
+        "scenes": [
+          "冥想",
+          "睡前"
+        ],
+        "reasons": [
+          "54 BPM 长音铺底",
+          "稀疏八音盒点缀",
+          "内置原创 · 氛围音乐",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 54,
+          "energy": 0.16,
+          "valence": 0.72,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 44.44
+    },
+    {
+      "slug": "hot-spring-mist",
+      "file": "34-hot-spring-mist.mp3",
+      "title": "温泉雾气",
+      "subtitle": "Hot Spring Mist",
+      "artist": "植语小乐队",
+      "instrument": "other",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 9.5,
+        "tier": "featured",
+        "mood": [
+          "空灵",
+          "安心"
+        ],
+        "instruments": [
+          "other"
+        ],
+        "scenes": [
+          "冥想",
+          "睡前"
+        ],
+        "reasons": [
+          "52 BPM 极慢氛围",
+          "温水般海浪织体",
+          "内置原创 · 氛围音乐",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 52,
+          "energy": 0.15,
+          "valence": 0.7,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 46.15
+    },
+    {
+      "slug": "rainy-night-blanket",
+      "file": "35-rainy-night-blanket.mp3",
+      "title": "雨夜毛毯",
+      "subtitle": "Rainy Night Blanket",
+      "artist": "植语小乐队",
+      "instrument": "piano",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 9.5,
+        "tier": "featured",
+        "mood": [
+          "安心",
+          "甜梦"
+        ],
+        "instruments": [
+          "piano"
+        ],
+        "scenes": [
+          "雨天",
+          "睡前"
+        ],
+        "reasons": [
+          "58 BPM 雨夜钢琴",
+          "稳定雨声织体",
+          "内置原创 · 毛毡钢琴 + 雨声",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 58,
+          "energy": 0.2,
+          "valence": 0.74,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 49.66
+    },
+    {
+      "slug": "cotton-candy-clouds",
+      "file": "36-cotton-candy-clouds.mp3",
+      "title": "云朵棉花糖",
+      "subtitle": "Cotton Candy Clouds",
+      "artist": "植语小乐队",
+      "instrument": "musicbox",
+      "license": "原创免版税 · 内置曲目",
+      "score": {
+        "total": 9.2,
+        "tier": "featured",
+        "mood": [
+          "甜梦",
+          "空灵"
+        ],
+        "instruments": [
+          "musicbox"
+        ],
+        "scenes": [
+          "小憩",
+          "午后"
+        ],
+        "reasons": [
+          "轻柔八音盒与铺底",
+          "70 BPM 漂浮感",
+          "内置原创 · 氛围音乐",
+          "内置原创曲目，已随应用预装"
+        ],
+        "features": {
+          "bpm": 70,
+          "energy": 0.2,
+          "valence": 0.82,
+          "acousticness": 0.93,
+          "instrumentalness": 0.98,
+          "speechiness": 0.01
+        }
+      },
+      "duration": 34.29
+    }
+  ]
+}
