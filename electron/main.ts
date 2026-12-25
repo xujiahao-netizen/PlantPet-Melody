@@ -4,13 +4,23 @@
  * 业务能力（检索/下载/分析/曲库）下沉到独立模块，由 ipc.ts 统一接线。
  */
 
-import { app, BrowserWindow, Menu, Tray, nativeImage, protocol } from 'electron'
+import { app, BrowserWindow, Menu, Tray, nativeImage, protocol, screen } from 'electron'
 import path from 'node:path'
 import fs from 'node:fs'
 import { Readable } from 'node:stream'
 import { IPC } from '../shared/types'
 import { registerIpc } from './ipc'
-import { createPetWindow, togglePet } from './petWindow'
+import { createPetWindow } from './petWindow'
+import {
+  areDesktopPetsHidden,
+  applyDesktopPetLayout,
+  createDesktopPetWindow,
+  isDesktopMode,
+  refreshAndPushIcons,
+  setAllPetsHidden,
+  setDesktopMode,
+  startDesktopIconWatcher
+} from './desktopPetWindow'
 import { initDatabase, listTracks, seedBuiltinMusic } from './db'
 
 // 全局异常兜底：把启动期未捕获错误写入日志文件，便于排查"启动即退"
@@ -27,6 +37,10 @@ process.on('unhandledRejection', (err) => logToFile('unhandledRejection: ' + Str
 protocol.registerSchemesAsPrivileged([
   {
     scheme: IPC.MEDIA_PROTOCOL,
+    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true }
+  },
+  {
+    scheme: IPC.MODEL_PROTOCOL,
     privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true }
   }
 ])
@@ -126,6 +140,62 @@ function registerMediaProtocol(): void {
   })
 }
 
+/**
+ * 注册 petmodel:// 自定义协议：把 3D 宠物 GLB 以流式响应喂给 GLTFLoader。
+ * 开发期模型在 public/models，打包后作为 extraResources 放到 resources/models。
+ */
+function registerModelProtocol(): void {
+  const root = app.isPackaged
+    ? path.join(process.resourcesPath, 'models')
+    : path.join(__dirname, '../public/models')
+  protocol.handle(IPC.MODEL_PROTOCOL, (request) => {
+    try {
+      const url = new URL(request.url)
+      const name = decodeURIComponent(url.pathname.replace(/^\/+/, '')) || decodeURIComponent(url.hostname)
+      // 仅允许 .glb，防止路径穿越读其它文件
+      if (!name || !/^[A-Za-z0-9_-]+\.glb$/.test(name)) return new Response('Not Found', { status: 404 })
+      const filePath = path.join(root, name)
+      let stat: fs.Stats
+      try {
+        stat = fs.statSync(filePath)
+      } catch {
+        return new Response('Not Found', { status: 404 })
+      }
+      const stream = Readable.toWeb(fs.createReadStream(filePath)) as unknown as ReadableStream
+      return new Response(stream, {
+        status: 200,
+        headers: { 'Content-Type': 'model/gltf-binary', 'Content-Length': String(stat.size) }
+      })
+    } catch (err) {
+      return new Response(`Bad Request: ${err instanceof Error ? err.message : ''}`, { status: 400 })
+    }
+  })
+}
+
+function rebuildTrayMenu(): void {
+  if (!tray) return
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: '打开主窗口', click: () => mainWindow?.show() },
+    { label: areDesktopPetsHidden() ? '显示宠物' : '隐藏宠物', click: () => { setAllPetsHidden(!areDesktopPetsHidden()); rebuildTrayMenu() } },
+    { type: 'separator' },
+    {
+      label: '🖥 桌面漫游 · 图标互动',
+      type: 'checkbox',
+      checked: isDesktopMode(),
+      click: (item) => { setDesktopMode(item.checked); rebuildTrayMenu() }
+    },
+    {
+      label: '🌿 草坪花园模式',
+      type: 'checkbox',
+      checked: !isDesktopMode(),
+      click: (item) => { setDesktopMode(!item.checked); rebuildTrayMenu() }
+    },
+    { label: '刷新桌面图标', click: () => { void refreshAndPushIcons(true) } },
+    { type: 'separator' },
+    { label: '退出', click: () => quitApp() }
+  ]))
+}
+
 function createTray(): void {
   // 用 1x1 透明图标兜底，避免无图标导致托盘创建失败；正式图标见 build/icon.ico
   const icon = nativeImage.createFromDataURL(
@@ -133,12 +203,7 @@ function createTray(): void {
   )
   tray = new Tray(icon)
   tray.setToolTip('植语 · 桌面宠物音乐')
-  tray.setContextMenu(Menu.buildFromTemplate([
-    { label: '打开主窗口', click: () => mainWindow?.show() },
-    { label: '显示/隐藏宠物', click: () => togglePet() },
-    { type: 'separator' },
-    { label: '退出', click: () => quitApp() }
-  ]))
+  rebuildTrayMenu()
   tray.on('double-click', () => mainWindow?.show())
 }
 
@@ -163,13 +228,27 @@ if (!gotLock) {
     // 首次启动（或曲单升级）时把随应用预装的原创治愈曲单导入曲库
     seedBuiltinMusic()
     registerMediaProtocol()
+    registerModelProtocol()
     registerIpc({
       getMainWindow: () => mainWindow,
       quitApp
     })
     createMainWindow()
     createPetWindow()
+    createDesktopPetWindow()
+    startDesktopIconWatcher()
+    // 默认进入“桌面漫游 · 图标互动”模式：宠物以图标大小显示在真实桌面上，草坪花园先收起
+    setDesktopMode(true)
     createTray()
+    // 分辨率 / DPI / 图标大小变化时：覆盖窗重新贴合工作区，并重算图标网格与宠物比例
+    const onDisplayChanged = () => {
+      applyDesktopPetLayout()
+      void refreshAndPushIcons(true)
+      rebuildTrayMenu()
+    }
+    screen.on('display-metrics-changed', onDisplayChanged)
+    screen.on('display-added', onDisplayChanged)
+    screen.on('display-removed', onDisplayChanged)
     console.log('[main] 窗口已创建')
 
     app.on('activate', () => {

@@ -1,0 +1,22 @@
+{
+  "name": "plant-persona-studio",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "植物系多宠物性格互动系统：固定性格 + 动态状态 + 显式规则引擎",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5179",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 5180",
+    "test": "vitest run",
+    "check": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3",
+    "vite": "^5.4.11",
+    "vitest": "^2.1.8"
+  },
+  "dependencies": {
+    "three": "^0.170.0"
+  }
+}

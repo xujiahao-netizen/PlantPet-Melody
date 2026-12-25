@@ -38,10 +38,15 @@
     },
     "files": [
       "dist/**/*",
+      "!dist/models/**/*",
       "dist-electron/**/*",
       "package.json"
     ],
     "extraResources": [
+      {
+        "from": "public/models",
+        "to": "models"
+      },
       {
         "from": "seed",
         "to": "builtin-music",
@@ -64,11 +69,15 @@
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         },
         {
           "target": "portable",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ]
     },
@@ -83,11 +92,15 @@
       "artifactName": "PlantPet-Melody-${version}-portable-${arch}.${ext}"
     },
     "mac": {
-      "target": ["dmg"],
+      "target": [
+        "dmg"
+      ],
       "category": "public.app-category.music"
     },
     "linux": {
-      "target": ["AppImage"]
+      "target": [
+        "AppImage"
+      ]
     }
   }
 }

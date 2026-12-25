@@ -33,6 +33,18 @@ export interface PlantPetApi {
   openSolo(spec: unknown): void
   onPetCommand(cmd: string, cb: (detail: unknown) => void): () => void
 
+  // 桌面图标互动（桌面漫游模式）
+  desktopHitTest(hovering: boolean): void
+  getDesktopIcons(): Promise<unknown>
+  refreshDesktopIcons(): Promise<unknown>
+  desktopOpenItem(idOrPath: string): Promise<{ ok: boolean; error?: string; icon?: unknown }>
+  onDesktopIcons(cb: (payload: unknown) => void): () => void
+  onDesktopLayout(cb: (rect: { x: number; y: number; width: number; height: number }) => void): () => void
+
+  // 模型亮度调试（0.55 ~ 1.9，默认 1.0；所有宠物窗口实时同步）
+  setModelBrightness(v: number): void
+  onModelBrightness(cb: (v: number) => void): () => void
+
   // 应用
   minimize(): void
   closeToTray(): void
@@ -78,6 +90,28 @@ const api: PlantPetApi = {
     const fn = (_e: unknown, detail: unknown) => cb(detail)
     ipcRenderer.on(cmd, fn)
     return () => ipcRenderer.removeListener(cmd, fn)
+  },
+
+  desktopHitTest: (hovering) => ipcRenderer.send(IPC.DESKTOP_HIT_TEST, hovering),
+  getDesktopIcons: () => ipcRenderer.invoke(IPC.DESKTOP_GET_ICONS),
+  refreshDesktopIcons: () => ipcRenderer.invoke(IPC.DESKTOP_REFRESH_ICONS),
+  desktopOpenItem: (idOrPath) => ipcRenderer.invoke(IPC.DESKTOP_OPEN_ITEM, idOrPath),
+  onDesktopIcons: (cb) => {
+    const fn = (_e: unknown, payload: unknown) => cb(payload)
+    ipcRenderer.on(IPC.DESKTOP_ICONS_UPDATE, fn)
+    return () => ipcRenderer.removeListener(IPC.DESKTOP_ICONS_UPDATE, fn)
+  },
+  onDesktopLayout: (cb) => {
+    const fn = (_e: unknown, rect: { x: number; y: number; width: number; height: number }) => cb(rect)
+    ipcRenderer.on('desktop:relayout', fn)
+    return () => ipcRenderer.removeListener('desktop:relayout', fn)
+  },
+
+  setModelBrightness: (v) => ipcRenderer.send(IPC.PET_SET_BRIGHTNESS, v),
+  onModelBrightness: (cb) => {
+    const fn = (_e: unknown, v: unknown) => cb(typeof v === 'number' ? v : 1)
+    ipcRenderer.on(IPC.PET_BRIGHTNESS, fn)
+    return () => ipcRenderer.removeListener(IPC.PET_BRIGHTNESS, fn)
   },
 
   minimize: () => ipcRenderer.send(IPC.APP_MINIMIZE),

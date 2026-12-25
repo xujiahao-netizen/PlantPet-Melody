@@ -8,3 +8,6 @@ __pycache__/
 *.log
 .DS_Store
 .vscode/
+preview/
+personality-pets/tmp/
+_iconlayouts.bin

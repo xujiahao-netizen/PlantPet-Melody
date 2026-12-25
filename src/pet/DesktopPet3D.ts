@@ -1,0 +1,281 @@
+/**
+ * 桌面漫游模式的轻量 3D 渲染器：
+ *  - 全透明 WebGL 画布，无草坪舞台（宠物直接站在真实桌面上）
+ *  - 与 Pet3DRenderer 同一套 GLB 模型与归一化逻辑（脚底 y=0、高度归一为 1）
+ *  - 模型高度由调用方按“桌面图标大小”传入（约 60~70px），不再是花园的 160px 基准
+ *  - 正面朝向屏幕，左右转向用水平镜像 + 小角度 y 旋转近似（2.5D 浮雕模型背面无贴图）
+ */
+
+import * as THREE from 'three'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import type { PetSpecies } from './PetRenderer'
+
+const MODEL_FILE: Record<PetSpecies, string> = {
+  leaf: 'leaf3d.glb',  flower: 'sunflower.glb',
+  sapling: 'pine.glb',
+  mushroom: 'mushroom.glb',
+  sprout: 'bean.glb',
+  berry: 'strawberry.glb',
+  clover: 'clover.glb',
+  cactus: 'cactus.glb'
+}
+
+/** 默认亮度（系数 1.0）下的曝光与环境光；比旧版 0.98 / 1.55 略亮 */
+const BASE_EXPOSURE = 1.16
+const AMBIENT_BASE = 1.74
+
+export interface DeskPetDraw {  id: string
+  species: PetSpecies
+  /** 脚底接触点（窗口本地 CSS 像素，x 向右、y 向下） */
+  x: number
+  y: number
+  /** 离地高度（拖拽/蹦跳时 > 0） */
+  lift: number
+  /** 模型高度（像素） */
+  modelH: number
+  /** +1 面朝右，-1 面朝左 */
+  facing: number
+  tilt: number
+  breath: number
+  phase: number
+  dragging?: boolean
+}
+
+interface Template {
+  scene: THREE.Group
+}
+
+export class DesktopPet3D {
+  private renderer: THREE.WebGLRenderer
+  private scene = new THREE.Scene()
+  private camera: THREE.OrthographicCamera
+  private loader = new GLTFLoader()
+  private templates = new Map<PetSpecies, Template>()
+  private loading = new Set<PetSpecies>()
+  private nodes = new Map<string, THREE.Group>()
+  private shadowTex: THREE.CanvasTexture | null = null
+  private basePath: string
+  private w: number
+  private h: number
+  private ambient!: THREE.AmbientLight
+  /** 模型亮度系数：0.55 ~ 1.9，1 = 默认（见 setBrightness / src/pet/brightness.ts） */
+  private brightness = 1
+  /** 模型全部就绪后回调（用于截图/自检） */
+  onReady?: () => void
+
+  constructor(canvasId: string, width: number, height: number) {
+    this.w = width
+    this.h = height
+    const glCanvas = document.getElementById(canvasId) as HTMLCanvasElement | null
+    this.renderer = new THREE.WebGLRenderer({
+      canvas: glCanvas ?? undefined,
+      alpha: true,
+      antialias: true,
+      premultipliedAlpha: true
+    })
+    this.renderer.setPixelRatio(Math.min(2, Math.max(1.5, window.devicePixelRatio || 1)))
+    this.renderer.setSize(width, height, false)
+    this.renderer.setClearColor(0x000000, 0)
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping
+    // 基础曝光：比旧版（0.98）略亮，配合 setBrightness 的亮度系数一起生效
+    this.renderer.toneMappingExposure = BASE_EXPOSURE
+
+    this.camera = new THREE.OrthographicCamera(0, width, height, 0, -1000, 1000)
+    this.camera.position.z = 10
+
+    this.ambient = new THREE.AmbientLight(0xffffff, AMBIENT_BASE)
+    this.scene.add(this.ambient)
+    const key = new THREE.DirectionalLight(0xffffff, 0.9)
+    key.position.set(-1, 1.4, 2.2)
+    this.scene.add(key)
+    const fill = new THREE.DirectionalLight(0xdfe9ff, 0.34)
+    fill.position.set(1.6, 0.4, 1.2)
+    this.scene.add(fill)
+
+    const inElectron = typeof window !== 'undefined' && !!(window as unknown as { plantPet?: unknown }).plantPet
+    if (inElectron) {
+      this.basePath = 'petmodel:///'
+    } else {
+      const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/'
+      this.basePath = `${base.endsWith('/') ? base : base + '/'}models/`
+    }
+
+    for (const sp of Object.keys(MODEL_FILE) as PetSpecies[]) this.ensureTemplate(sp)
+  }
+
+  resize(width: number, height: number): void {    this.w = Math.max(1, Math.round(width))
+    this.h = Math.max(1, Math.round(height))
+    this.camera.left = 0
+    this.camera.right = this.w
+    this.camera.top = this.h
+    this.camera.bottom = 0
+    this.camera.updateProjectionMatrix()
+    this.renderer.setSize(this.w, this.h, false)
+  }
+
+  /**
+   * 模型亮度调试（0.55 ~ 1.9，默认 1.0）：
+   * 曝光按系数线性缩放，环境光随系数温和联动（避免极端值下局部过曝或发灰）。
+   */
+  setBrightness(v: number): void {
+    const b = Math.min(1.9, Math.max(0.55, Number.isFinite(v) ? v : 1))
+    this.brightness = b
+    this.renderer.toneMappingExposure = BASE_EXPOSURE * b
+    this.ambient.intensity = AMBIENT_BASE * (0.7 + 0.3 * b)
+  }
+
+  getBrightness(): number {
+    return this.brightness
+  }
+
+  get size(): { w: number; h: number } {
+    return { w: this.w, h: this.h }
+  }
+
+  private ensureTemplate(sp: PetSpecies): void {
+    if (this.templates.has(sp) || this.loading.has(sp)) return
+    this.loading.add(sp)
+    this.loader.load(
+      this.basePath + MODEL_FILE[sp],
+      (gltf) => {
+        const root = gltf.scene
+        root.updateMatrixWorld(true)
+        const box = new THREE.Box3().setFromObject(root)
+        const height = Math.max(1, box.max.y - box.min.y)
+        const cx = (box.min.x + box.max.x) / 2
+        const s = 1 / height
+        root.scale.setScalar(s)
+        root.position.set(-cx * s, -box.min.y * s, 0)
+        root.traverse((o) => {
+          const mesh = o as THREE.Mesh
+          if (!mesh.isMesh) return
+          mesh.castShadow = false
+          mesh.receiveShadow = false
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+          for (const mat of mats) {
+            const m = mat as THREE.MeshStandardMaterial
+            if ('emissive' in m && m.emissive) {
+              m.emissive.set('#000000')
+              m.emissiveIntensity = 0
+            }
+            m.needsUpdate = true
+            const maxAniso = this.renderer.capabilities.getMaxAnisotropy()
+            const anyM = m as unknown as Record<string, THREE.Texture | undefined>
+            for (const key of ['map', 'emissiveMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) {
+              const tex = anyM[key]
+              if (tex && tex.isTexture) {
+                tex.anisotropy = maxAniso
+                // 小尺寸展示时用三线性 + mipmap，避免发糊与闪烁
+                tex.minFilter = THREE.LinearMipmapLinearFilter
+                tex.magFilter = THREE.LinearFilter
+                tex.needsUpdate = true
+              }
+            }
+          }
+        })
+        const group = new THREE.Group()
+        group.add(root)
+        this.templates.set(sp, { scene: group })
+        const w = window as unknown as { __dpet3d?: { loaded: number; total: number; fail: string[] } }
+        w.__dpet3d = { loaded: this.templates.size, total: Object.keys(MODEL_FILE).length, fail: w.__dpet3d?.fail ?? [] }
+        if (this.templates.size === Object.keys(MODEL_FILE).length) this.onReady?.()
+      },
+      undefined,
+      (err) => {
+        console.error('[DesktopPet3D] 模型加载失败', MODEL_FILE[sp], err)
+        this.loading.delete(sp)
+        const w = window as unknown as { __dpet3d?: { loaded: number; total: number; fail: string[] } }
+        w.__dpet3d = w.__dpet3d ?? { loaded: this.templates.size, total: Object.keys(MODEL_FILE).length, fail: [] }
+        if (!w.__dpet3d.fail.includes(MODEL_FILE[sp])) w.__dpet3d.fail.push(MODEL_FILE[sp])
+      }
+    )
+  }
+
+  private ensureNode(draw: DeskPetDraw): THREE.Group {
+    let node = this.nodes.get(draw.id)
+    if (!node) {
+      node = new THREE.Group()
+      this.scene.add(node)
+      this.nodes.set(draw.id, node)
+    }
+    if (node.userData.sp !== draw.species) {
+      node.clear()
+      node.userData.sp = draw.species
+      node.userData.ready = false
+    }
+    if (!node.userData.ready) {
+      const tpl = this.templates.get(draw.species)
+      if (tpl) {
+        const clone = tpl.scene.clone(true)
+        node.add(clone)
+        this.addContactShadow(node)
+        node.userData.ready = true
+      }
+    }
+    return node
+  }
+
+  private addContactShadow(node: THREE.Group): void {
+    const mat = new THREE.MeshBasicMaterial({ map: this.getShadowTex(), transparent: true, depthWrite: false })
+    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat)
+    shadow.position.set(0, 0.015, -0.03)
+    shadow.scale.set(0.62, 0.15, 1)
+    shadow.renderOrder = -1
+    node.add(shadow)
+  }
+
+  private getShadowTex(): THREE.CanvasTexture {
+    if (this.shadowTex) return this.shadowTex
+    const c = document.createElement('canvas')
+    c.width = 128
+    c.height = 64
+    const g = c.getContext('2d')!
+    const grad = g.createRadialGradient(64, 32, 2, 64, 32, 60)
+    grad.addColorStop(0, 'rgba(22,36,24,0.46)')
+    grad.addColorStop(0.55, 'rgba(22,36,24,0.2)')
+    grad.addColorStop(1, 'rgba(22,36,24,0)')
+    g.fillStyle = grad
+    g.save()
+    g.translate(64, 32)
+    g.scale(1, 0.5)
+    g.translate(-64, -32)
+    g.beginPath()
+    g.arc(64, 32, 60, 0, Math.PI * 2)
+    g.fill()
+    g.restore()
+    const tex = new THREE.CanvasTexture(c)
+    tex.colorSpace = THREE.SRGBColorSpace
+    this.shadowTex = tex
+    return tex
+  }
+
+  render(list: DeskPetDraw[]): void {
+    const alive = new Set(list.map((p) => p.id))
+    for (const [id, node] of this.nodes) {
+      if (!alive.has(id)) {
+        this.scene.remove(node)
+        this.nodes.delete(id)
+      }
+    }
+    for (const d of list) {
+      const node = this.ensureNode(d)
+      if (!node.userData.ready) {
+        node.visible = false
+        continue
+      }
+      node.visible = true
+      const sx = d.modelH * (d.facing < 0 ? -1 : 1)
+      const sy = d.modelH * d.breath
+      node.position.set(d.x, this.h - (d.y - d.lift), 0)
+      node.scale.set(sx, sy, d.modelH)
+      node.rotation.z = -d.tilt * (d.facing < 0 ? -1 : 1)
+      node.rotation.y = (d.facing < 0 ? -1 : 1) * 0.16
+    }
+    this.renderer.render(this.scene, this.camera)
+  }
+
+  dispose(): void {
+    this.renderer.dispose()
+  }
+}

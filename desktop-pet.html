@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' petmodel: data: blob: ws: http://localhost:*;" />
+    <title>桌面漫游 · 图标互动</title>
+    <style>
+      html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; user-select: none; }
+      canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+      /* 3D 手办在底层；2D 叠加层只画图标高亮、气泡与粒子 */
+      #dpet-gl-canvas { z-index: 1; }
+      #dpet-canvas { z-index: 2; }
+    </style>
+  </head>
+  <body>
+    <canvas id="dpet-gl-canvas"></canvas>
+    <canvas id="dpet-canvas"></canvas>
+    <script type="module" src="/src/desktopPet.ts"></script>
+  </body>
+</html>

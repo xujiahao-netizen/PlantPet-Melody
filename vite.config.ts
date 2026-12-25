@@ -48,7 +48,8 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: resolve(__dirname, 'index.html'),
-        pet: resolve(__dirname, 'pet.html')
+        pet: resolve(__dirname, 'pet.html'),
+        desktopPet: resolve(__dirname, 'desktop-pet.html')
       }
     }
   },

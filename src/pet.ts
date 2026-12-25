@@ -18,8 +18,15 @@
 
 import type { AudioLinkState, PetConfig } from '../shared/types'
 import { ParticlePool, type ParticleKind, type MotionMode } from './pet/PetParticles'
-import { PetRenderer, hueShift, type PetDef, type PetDraw, type PetSpecies } from './pet/PetRenderer'
+import { PetRenderer, hueShift, CLIMB_VINES, vinePoint, type VineDef, type PetDef, type PetDraw, type PetSpecies } from './pet/PetRenderer'
+import { Pet3DRenderer } from './pet/Pet3DRenderer'
 import { AudioLinker } from './pet/AudioLinker'
+import {
+  MODEL_BRIGHTNESS_STEP,
+  clampModelBrightness,
+  loadModelBrightness,
+  saveModelBrightness
+} from './pet/brightness'
 
 const canvas = document.getElementById('pet-canvas') as HTMLCanvasElement
 const ctx = canvas.getContext('2d')!
@@ -65,7 +72,10 @@ const api: typeof window.plantPet = window.plantPet ?? ({
   listTracks: async () => [], removeTrack: async () => true, importFolder: async () => 0,
   onLibraryChanged: noopSub, search: async () => [], download: async () => ({ ok: false }),
   cancelDownload: noop, onDownloadProgress: noopSub, getPaths: async () => ({ data: '', music: '' }),
-  openExternal: noop
+  openExternal: noop,
+  desktopHitTest: noop, getDesktopIcons: async () => null, refreshDesktopIcons: async () => null,
+  desktopOpenItem: async () => ({ ok: false }), onDesktopIcons: noopSub, onDesktopLayout: noopSub,
+  setModelBrightness: noop, onModelBrightness: noopSub
 } as typeof window.plantPet)
 
 // ---------------------------------------------------------------------------
@@ -182,10 +192,28 @@ const FRONT_ROW: Array<{ x: number; y: number; s: number }> = [
   { x: 1176, y: 343, s: 0.74 }
 ]
 
-/** 16 只小号的物种序列：每个物种恰好出现两次 */
+/** 16 只小号的物种序列：每个物种恰好出现两次（2D 旧版保留） */
 const SMALL_SPECIES_SEQ: PetSpecies[] = [
   'sprout', 'berry', 'clover', 'cactus', 'leaf', 'flower', 'sapling', 'mushroom',
   'clover', 'sprout', 'berry', 'cactus', 'flower', 'leaf', 'mushroom', 'sapling'
+]
+
+/**
+ * 3D 花园：8 个物种各一只，均匀站成一排。
+ * 图生 3D 是 2.5D 浮雕模型，背面无贴图；数量少、间距大才能每只都正面朝你、看得清。
+ */
+const GARDEN8_SPECIES: PetSpecies[] = [
+  'leaf', 'flower', 'sapling', 'mushroom', 'sprout', 'berry', 'clover', 'cactus'
+]
+const GARDEN8_SLOTS: Array<{ x: number; y: number; s: number }> = [
+  { x: 92, y: 318, s: 1.0 },
+  { x: 246, y: 318, s: 1.0 },
+  { x: 400, y: 318, s: 1.0 },
+  { x: 554, y: 318, s: 1.0 },
+  { x: 708, y: 318, s: 1.0 },
+  { x: 862, y: 318, s: 1.0 },
+  { x: 1016, y: 318, s: 1.0 },
+  { x: 1170, y: 318, s: 1.0 }
 ]
 
 // ---------------------------------------------------------------------------
@@ -374,6 +402,18 @@ interface GardenPet {
   orbitAt: number
   /** 下一次打呼噜 Zzz 的时间 */
   zzzAt: number
+  /** 爬藤：ground 地面 / up 爬上去 / hang 挂着 / down 爬下来 */
+  climbMode: 'ground' | 'up' | 'hang' | 'down'
+  /** 当前攀爬的藤 */
+  climbVine: VineDef | null
+  /** 在藤上的位置 0(顶)~1(末端) */
+  climbU: number
+  /** 挂藤时上下爬动方向 */
+  climbDir: number
+  /** 当前爬藤阶段已持续 ms */
+  climbT: number
+  /** 下次自动爬藤的模拟时间 ms */
+  nextClimbAt: number
 }
 
 let cfg: PetConfig = DEFAULT_CONFIG
@@ -384,7 +424,7 @@ let gardenSeed = 0
 let soloMode = false
 let particles = new ParticlePool(DEFAULT_CONFIG.particles.maxCount)
 const linker = new AudioLinker()
-let renderer: PetRenderer | null = null
+let renderer: PetRenderer | Pet3DRenderer | null = null
 
 const pets: GardenPet[] = []
 let lastFrame = performance.now()
@@ -444,7 +484,9 @@ function makePet(def: PetDef, big: boolean, slot: number, x: number, y: number, 
     blinkT: 1 + rng() * 4, blinkAge: -1, blinkDur: 0.16, doubleBlink: false,
     gazeX: 0, gazeY: 0, hover: false, dragging: false,
     out: false, soloKey: `${def.id}#${slot}`,
-    fxAt: 0, hoverFxAt: 0, orbitAt: 0, zzzAt: 0
+    fxAt: 0, hoverFxAt: 0, orbitAt: 0, zzzAt: 0,
+    climbMode: 'ground', climbVine: null, climbU: 1, climbDir: -1,
+    climbT: 0, nextClimbAt: 8000 + rng() * 40000
   }
 }
 
@@ -496,7 +538,24 @@ function buildGarden(seedIn?: number): void {
   hovered = null
   pets.length = 0
 
-  // 4 只大号
+  // 3D 模式：8 个物种各一只，均匀排布，避免 2.5D 浮雕模型背面朝人、大小参差
+  if (renderer instanceof Pet3DRenderer) {
+    GARDEN8_SPECIES.forEach((sp, i) => {
+      const info = findSpecies(sp)
+      const slot = GARDEN8_SLOTS[i]
+      const def: PetDef = {
+        id: info.id,
+        name: cfgName(info.id, info.name),
+        species: sp,
+        palette: variantPalette(info.palette, (rng() - 0.5) * 8, 0.97 + rng() * 0.06, 1)
+      }
+      pets.push(makePet(def, false, i, slot.x, slot.y, slot.s, rng))
+    })
+    renderer?.refreshGround(gardenSeed)
+    return
+  }
+
+  // 4 只大号（2D 旧版）
   BIG_SPECIES.forEach((sp, i) => {
     const info = findSpecies(sp)
     const slot = BIG_SLOTS[i]
@@ -815,6 +874,93 @@ function updateMusic(): void {
   lastBeatPhase = playing ? beatPhase : 0
 }
 
+/** 选离宠物最近的藤（末端 x 最接近） */
+function nearestVine(p: GardenPet): VineDef {
+  let best = CLIMB_VINES[0]
+  let bd = Infinity
+  for (const v of CLIMB_VINES) {
+    const end = vinePoint(v, 1)
+    const d = Math.abs(end.x - p.homeX)
+    if (d < bd) { bd = d; best = v }
+  }
+  return best
+}
+
+/** 爬藤状态机：地面→爬上去→挂着摇晃+上下爬→爬下来。返回是否处于爬藤中 */
+function updateClimb(p: GardenPet, t: number, dt: number): boolean {
+  // 3D 手办花园的站位与旧 2D 藤蔓坐标体系不一致：3D 模式下不再爬藤，
+  // 否则多只小号会被拉到同一根藤上叠在一起（穿模）。
+  if (renderer instanceof Pet3DRenderer) {
+    if (p.climbMode !== 'ground') {
+      p.climbMode = 'ground'
+      p.climbVine = null
+    }
+    return false
+  }
+  const now = t * 1000
+  if (p.climbMode === 'ground') {
+    // 闲置一小会儿后自动找藤爬：只有小号爬，大号留地面；且同一时刻只让少数几只上藤
+    if (!p.big && now > p.nextClimbAt && p.lift <= 0 && p.sleepT < 10 && Math.abs(p.vx) < 40) {
+      p.climbVine = nearestVine(p)
+      p.climbMode = 'up'
+      p.climbT = 0
+      p.climbU = 1
+      p.lift = 0
+      p.liftV = 0
+    }
+    return false
+  }
+
+  p.climbT += dt * 1000
+  const v = p.climbVine!
+  if (p.climbMode === 'up') {
+    const dur = 1600
+    const k = Math.min(1, p.climbT / dur)
+    const ek = 1 - Math.pow(1 - k, 3)
+    const end = vinePoint(v, 1)
+    const tgt = vinePoint(v, 0.9)
+    p.x = end.x + (tgt.x - end.x) * ek
+    p.y = p.homeY + (tgt.y - p.homeY) * ek
+    p.lift = 0
+    p.tilt = Math.sin(t * 2 + p.phase) * 0.12
+    if (k >= 1) {
+      p.climbMode = 'hang'
+      p.climbT = 0
+      p.climbU = 0.9
+      p.climbDir = -1
+    }
+  } else if (p.climbMode === 'hang') {
+    p.climbU += p.climbDir * dt * 0.09
+    if (p.climbU < 0.45) { p.climbU = 0.45; p.climbDir = 1 }
+    if (p.climbU > 0.98) { p.climbU = 0.98; p.climbDir = -1 }
+    const vp = vinePoint(v, p.climbU)
+    p.x = vp.x + Math.sin(t * 2.2 + p.phase) * 1.5
+    p.y = vp.y
+    p.lift = 0
+    p.tilt = Math.sin(t * 1.8 + p.phase) * 0.14
+    if (p.climbT > 4500) {
+      p.climbMode = 'down'
+      p.climbT = 0
+    }
+  } else if (p.climbMode === 'down') {
+    const dur = 1300
+    const k = Math.min(1, p.climbT / dur)
+    const ek = k * k
+    const cur = vinePoint(v, p.climbU)
+    p.x = cur.x + (p.homeX - cur.x) * ek
+    p.y = cur.y + (p.homeY - cur.y) * ek
+    p.lift = 0
+    p.tilt = Math.sin(t * 2 + p.phase) * 0.1
+    if (k >= 1) {
+      p.climbMode = 'ground'
+      p.climbT = 0
+      p.climbVine = null
+      p.nextClimbAt = now + 20000 + Math.random() * 30000
+    }
+  }
+  return true
+}
+
 function updatePets(t: number, dt: number): void {
   const playing = !!linker.state?.playing
   const swayFreq = playing ? linker.output.swayFreq : 1
@@ -824,40 +970,51 @@ function updatePets(t: number, dt: number): void {
       p.hover = false
       continue
     }
-    // 水平弹簧回到站位
-    if (!p.dragging) {
-      p.vx += ((p.homeX - p.x) * 22 - p.vx * 7) * dt
-      p.x += p.vx * dt
+    // 拖拽优先：被抓住时中断爬藤，回到地面待命
+    if (p.dragging && p.climbMode !== 'ground') {
+      p.climbMode = 'ground'
+      p.climbVine = null
+      p.nextClimbAt = t * 1000 + 6000 + Math.random() * 6000
     }
+    // 爬藤状态推进（爬藤时接管 x/y/lift/tilt）
+    const climbing = !p.dragging && updateClimb(p, t, dt)
 
-    // 垂直：拖拽 = 被拎在半空；否则受重力弹跳
-    if (p.dragging) {
-      p.lift += (36 - p.lift) * Math.min(1, dt * 10)
-      p.liftV = 0
-    } else if (p.lift > 0 || p.liftV > 0) {
-      p.liftV -= GRAVITY * dt
-      p.lift += p.liftV * dt
-      if (p.lift <= 0) {
-        p.lift = 0
-        if (p.liftV < -120) {
-          p.liftV = -p.liftV * 0.34
-          if (Math.random() < 0.5) particles.emit('sparkle', p.x, p.y + 2, 2, '#E8F6D8')
-        } else {
-          p.liftV = 0
+    if (!climbing) {
+      // 水平弹簧回到站位
+      if (!p.dragging) {
+        p.vx += ((p.homeX - p.x) * 22 - p.vx * 7) * dt
+        p.x += p.vx * dt
+      }
+
+      // 垂直：拖拽 = 被拎在半空；否则受重力弹跳
+      if (p.dragging) {
+        p.lift += (36 - p.lift) * Math.min(1, dt * 10)
+        p.liftV = 0
+      } else if (p.lift > 0 || p.liftV > 0) {
+        p.liftV -= GRAVITY * dt
+        p.lift += p.liftV * dt
+        if (p.lift <= 0) {
+          p.lift = 0
+          if (p.liftV < -120) {
+            p.liftV = -p.liftV * 0.34
+            if (Math.random() < 0.5) particles.emit('sparkle', p.x, p.y + 2, 2, '#E8F6D8')
+          } else {
+            p.liftV = 0
+          }
         }
       }
+
+      // 摇摆：移动惯性 + 呼吸微摆 + 被拎起时晃荡
+      const targetTilt =
+        clamp(p.vx * 0.0011, -0.26, 0.26) +
+        Math.sin(t * 1.15 * swayFreq + p.phase) * 0.028 +
+        (p.dragging ? Math.sin(t * 6.5 + p.phase) * 0.16 : 0)
+      p.tilt += (targetTilt - p.tilt) * Math.min(1, dt * 9)
     }
 
-    // 摇摆：移动惯性 + 呼吸微摆 + 被拎起时晃荡
-    const targetTilt =
-      clamp(p.vx * 0.0011, -0.26, 0.26) +
-      Math.sin(t * 1.15 * swayFreq + p.phase) * 0.028 +
-      (p.dragging ? Math.sin(t * 6.5 + p.phase) * 0.16 : 0)
-    p.tilt += (targetTilt - p.tilt) * Math.min(1, dt * 9)
-
-    // 情绪与睡意
+    // 情绪与睡意（爬藤时保持清醒）
     p.joy = Math.max(0, p.joy - dt * 0.5)
-    if (p.hover || p.dragging || p.joy > 0.08 || playing) {
+    if (p.hover || p.dragging || climbing || p.joy > 0.08 || playing) {
       p.sleepT = Math.max(0, p.sleepT - dt * 4)
     } else {
       p.sleepT += dt
@@ -1004,7 +1161,8 @@ function render(t: number): void {
       ? 1 + Math.sin(t * 1.1 + p.phase) * 0.032
       : 1 + Math.sin(t * 2.3 + p.phase) * 0.017 + (playing ? (0.5 - link.beatPhase) * 0.035 * link.bounceAmp : 0)
     const glow = clamp(
-      p.joy * 0.62 + (p.hover || p.dragging ? 0.38 : 0) + (playing ? 0.12 + link.glow * 0.24 : 0),
+      p.joy * 0.62 + (p.hover || p.dragging ? 0.38 : 0) + (playing ? 0.12 + link.glow * 0.24 : 0) +
+      (p.climbMode === 'hang' ? 0.28 : 0),
       0, 1
     )
     const happy = clamp(
@@ -1026,7 +1184,10 @@ function render(t: number): void {
       gazeY: p.gazeY,
       glow,
       phase: p.phase,
-      alpha: 1
+      alpha: 1,
+      hovering: p.hover,
+      dragging: p.dragging,
+      sleeping: sleeping && !p.dragging
     })
   }
 
@@ -1053,9 +1214,30 @@ function frame(now: number): void {
   }
 
   render(t)
+  // 3D 渲染器不碰 2D 画布，粒子层需自行清屏，避免拖尾残影
+  ctx.clearRect(0, 0, W, H)
   if (renderer) particles.draw(ctx)
   requestAnimationFrame(frame)
 }
+
+// —— 模型亮度调试（与桌面漫游 / 单宠小窗共用同一个 localStorage 值，实时同步） ——
+let modelBrightness = loadModelBrightness()
+function applyModelBrightness(v: number, broadcast = true): void {
+  modelBrightness = clampModelBrightness(v)
+  saveModelBrightness(modelBrightness)
+  if (renderer instanceof Pet3DRenderer) renderer.setBrightness(modelBrightness)
+  if (broadcast) api.setModelBrightness(modelBrightness)
+}
+api.onModelBrightness((v) => {
+  if (typeof v === 'number' && Number.isFinite(v) && Math.abs(v - modelBrightness) > 0.0001) applyModelBrightness(v, false)
+})
+// 花园窗口获得焦点时： [ 调暗 · ] 调亮 · \ 或 0 恢复 100%
+window.addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.altKey || e.metaKey) return
+  if (e.key === '[') applyModelBrightness(modelBrightness - MODEL_BRIGHTNESS_STEP)
+  else if (e.key === ']') applyModelBrightness(modelBrightness + MODEL_BRIGHTNESS_STEP)
+  else if (e.key === '\\' || e.key === '0') applyModelBrightness(1)
+})
 
 // ---------------------------------------------------------------------------
 // 启动
@@ -1066,8 +1248,10 @@ async function boot(): Promise<void> {
   skinId = cfg.skins[0]?.id ?? 'spring'
   skinAccent = cfg.skins.find((s) => s.id === skinId)?.palette.accent ?? '#F7B7C4'
   particles = new ParticlePool(Math.max(240, cfg.particles.maxCount || 300))
-  renderer = new PetRenderer(ctx, W, H, cfg)
+  renderer = new Pet3DRenderer(ctx, W, H, cfg)
   renderer.setSkin(skinId)
+  renderer.setBrightness(modelBrightness)
+  api.setModelBrightness(modelBrightness)
   if (soloQuery) initSolo(soloQuery)
   else buildGarden(1)
   lastFrame = performance.now()

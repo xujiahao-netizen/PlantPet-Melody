@@ -56,6 +56,12 @@ export interface PetDraw {
   phase: number
   /** 整体透明度 */
   alpha: number
+  /** 是否被鼠标悬停（被互动时 3D 待机动作暂停） */
+  hovering?: boolean
+  /** 是否被拖拽中（被互动时 3D 待机动作暂停） */
+  dragging?: boolean
+  /** 是否在睡觉（3D 待机动作切为发呆/打盹） */
+  sleeping?: boolean
 }
 
 export interface GardenEnv {
@@ -121,7 +127,6 @@ export class PetRenderer {
     const W = this.w
     const H = this.h
     const c = document.createElement('canvas')
-    // 草地缓存按超采样倍率绘制，避免被主画布放大后线条发虚
     const ss = this.ss
     c.width = Math.round(W * ss)
     c.height = Math.round(H * ss)
@@ -130,12 +135,12 @@ export class PetRenderer {
     const accent = this.skinAccent
     const tint = this.skinTint
 
-    // —— 远山缓坡（半透明淡绿）——
+    // —— 远山缓坡（半透明淡绿，更清透）——
     const far = g.createLinearGradient(0, 238, 0, H)
-    far.addColorStop(0, 'rgba(203, 230, 188, 0.0)')
-    far.addColorStop(0.35, 'rgba(196, 226, 180, 0.30)')
-    far.addColorStop(0.7, 'rgba(178, 214, 162, 0.42)')
-    far.addColorStop(1, 'rgba(166, 204, 150, 0.0)')
+    far.addColorStop(0, 'rgba(210, 236, 196, 0.0)')
+    far.addColorStop(0.35, 'rgba(198, 231, 184, 0.24)')
+    far.addColorStop(0.7, 'rgba(182, 220, 166, 0.36)')
+    far.addColorStop(1, 'rgba(172, 212, 156, 0.0)')
     g.fillStyle = far
     g.beginPath()
     g.moveTo(0, 280)
@@ -147,12 +152,12 @@ export class PetRenderer {
     g.closePath()
     g.fill()
 
-    // —— 近处草坪 ——
+    // —— 晶莹草坪（果冻质感：青绿渐变 + 通透高光）——
     const near = g.createLinearGradient(0, 286, 0, H)
-    near.addColorStop(0, 'rgba(190, 222, 172, 0.0)')
-    near.addColorStop(0.16, 'rgba(182, 216, 162, 0.58)')
-    near.addColorStop(0.55, 'rgba(160, 202, 139, 0.78)')
-    near.addColorStop(1, 'rgba(138, 183, 120, 0.86)')
+    near.addColorStop(0, 'rgba(206, 236, 188, 0.0)')
+    near.addColorStop(0.16, 'rgba(190, 226, 170, 0.52)')
+    near.addColorStop(0.55, 'rgba(166, 210, 145, 0.74)')
+    near.addColorStop(1, 'rgba(140, 190, 124, 0.84)')
     g.fillStyle = near
     g.beginPath()
     g.moveTo(0, 312)
@@ -164,27 +169,28 @@ export class PetRenderer {
     g.closePath()
     g.fill()
 
-    // 草地高光带（让草坪有绒感）
-    const sheen = g.createLinearGradient(0, 306, 0, 348)
-    sheen.addColorStop(0, 'rgba(255,255,240,0.16)')
+    // 草坪顶部一条明亮的水润高光带（晶莹感关键）
+    const sheen = g.createLinearGradient(0, 304, 0, 358)
+    sheen.addColorStop(0, 'rgba(255,255,246,0.34)')
+    sheen.addColorStop(0.25, 'rgba(236,255,224,0.16)')
     sheen.addColorStop(1, 'rgba(255,255,240,0)')
     g.fillStyle = sheen
-    g.fillRect(0, 306, W, 44)
+    g.fillRect(0, 304, W, 54)
 
-    // 固定种子的随机（每次换肤的花朵位置略变）
+    // 固定种子随机
     let seed = 20261219 + (this.groundSeedShift)
     const rnd = () => {
       seed = (seed * 1664525 + 1013904223) >>> 0
       return seed / 0xffffffff
     }
 
-    // —— 小草簇 ——
+    // —— 小草簇（更绿更通透）——
     for (let i = 0; i < 46; i++) {
       const x = 40 + rnd() * (W - 80)
       const y = 306 + rnd() * 40
       const hgt = 6 + rnd() * 8
-      g.strokeStyle = `rgba(96, 148, 84, ${0.30 + rnd() * 0.22})`
-      g.lineWidth = 1.6
+      g.strokeStyle = `rgba(104, 162, 90, ${0.26 + rnd() * 0.20})`
+      g.lineWidth = 1.5
       g.lineCap = 'round'
       for (const d of [-2.2, 0, 2.2]) {
         g.beginPath()
@@ -194,7 +200,34 @@ export class PetRenderer {
       }
     }
 
-    // —— 小花（用皮肤强调色 + 奶油白）——
+    // —— 露珠闪光点（晶莹核心）：小亮点 + 十字星芒 ——
+    const sparkleCount = 34
+    for (let i = 0; i < sparkleCount; i++) {
+      const x = 24 + rnd() * (W - 48)
+      const y = 306 + rnd() * 50
+      const r = 0.8 + rnd() * 1.6
+      const a = 0.35 + rnd() * 0.5
+      // 柔光点
+      const dg = g.createRadialGradient(x, y, 0, x, y, r * 3)
+      dg.addColorStop(0, `rgba(255,255,250,${a})`)
+      dg.addColorStop(1, 'rgba(255,255,250,0)')
+      g.fillStyle = dg
+      g.beginPath()
+      g.arc(x, y, r * 3, 0, TAU)
+      g.fill()
+      // 十字星芒（部分点）
+      if (rnd() > 0.55) {
+        g.strokeStyle = `rgba(255,255,252,${a * 0.9})`
+        g.lineWidth = 0.9
+        const arm = r * 2.6
+        g.beginPath()
+        g.moveTo(x - arm, y); g.lineTo(x + arm, y)
+        g.moveTo(x, y - arm); g.lineTo(x, y + arm)
+        g.stroke()
+      }
+    }
+
+    // —— 小花 ——
     for (let i = 0; i < 22; i++) {
       const x = 30 + rnd() * (W - 60)
       const y = 300 + rnd() * 38
@@ -216,21 +249,21 @@ export class PetRenderer {
       g.restore()
     }
 
-    // —— 几颗圆润小石头 ——
+    // —— 圆润小石头（带高光，晶莹）——
     for (let i = 0; i < 5; i++) {
       const x = 80 + rnd() * (W - 160)
       const y = 330 + rnd() * 16
-      g.fillStyle = `rgba(214, 210, 196, ${0.55 + rnd() * 0.2})`
+      g.fillStyle = `rgba(214, 224, 210, ${0.55 + rnd() * 0.2})`
       g.beginPath()
       g.ellipse(x, y, 6 + rnd() * 5, 3.5 + rnd() * 2.5, 0, 0, TAU)
       g.fill()
-      g.fillStyle = 'rgba(255,255,255,0.35)'
+      g.fillStyle = 'rgba(255,255,255,0.5)'
       g.beginPath()
       g.ellipse(x - 2, y - 1.5, 2.5 + rnd() * 1.5, 1.2, 0, 0, TAU)
       g.fill()
     }
 
-    // —— 左右边缘渐隐，让花园像浮在桌面上 ——
+    // —— 左右边缘渐隐 ——（先淡出背景，藤蔓在淡出后画，才能挂到上方）
     g.globalCompositeOperation = 'destination-in'
     const fade = g.createLinearGradient(0, 0, W, 0)
     fade.addColorStop(0, 'rgba(0,0,0,0)')
@@ -239,7 +272,6 @@ export class PetRenderer {
     fade.addColorStop(1, 'rgba(0,0,0,0)')
     g.fillStyle = fade
     g.fillRect(0, 0, W, H)
-    // —— 顶部远山轻轻淡出，避免出现横向硬边 ——
     g.globalCompositeOperation = 'destination-out'
     const topFade = g.createLinearGradient(0, 196, 0, 288)
     topFade.addColorStop(0, 'rgba(0,0,0,1)')
@@ -247,6 +279,142 @@ export class PetRenderer {
     g.fillStyle = topFade
     g.fillRect(0, 0, W, 288)
     g.globalCompositeOperation = 'source-over'
+
+    // ====================================================================
+    // —— 垂挂藤蔓（精致版）：左右长藤 + 上方短藤，渐变藤条 / 心形叶脉 / 嫩芽 ——
+    // ====================================================================
+
+    // 一片精致藤叶：心形叶 + 中脉 + 侧脉 + 高光
+    const vineLeaf = (x: number, y: number, ang: number, leaf: number, a: number) => {
+      g.save()
+      g.translate(x, y)
+      g.rotate(ang)
+      // 叶柄
+      g.strokeStyle = `rgba(70, 122, 58, ${a * 0.9})`
+      g.lineWidth = 1.6
+      g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -leaf * 0.7); g.stroke()
+      g.translate(0, -leaf * 0.7)
+      // 叶身渐层（深→浅）
+      const lg = g.createLinearGradient(0, 0, 0, -leaf)
+      lg.addColorStop(0, `rgba(66, 126, 54, ${a})`)
+      lg.addColorStop(1, `rgba(132, 186, 96, ${a})`)
+      g.fillStyle = lg
+      // 左半叶（心形）
+      g.beginPath()
+      g.moveTo(0, 0)
+      g.bezierCurveTo(-leaf * 0.95, -leaf * 0.15, -leaf * 0.9, -leaf * 0.85, 0, -leaf)
+      g.closePath()
+      g.fill()
+      // 右半叶
+      g.beginPath()
+      g.moveTo(0, 0)
+      g.bezierCurveTo(leaf * 0.95, -leaf * 0.15, leaf * 0.9, -leaf * 0.85, 0, -leaf)
+      g.closePath()
+      g.fill()
+      // 中脉
+      g.strokeStyle = `rgba(214, 240, 184, ${a * 0.75})`
+      g.lineWidth = 0.9
+      g.beginPath(); g.moveTo(0, -leaf * 0.05); g.lineTo(0, -leaf * 0.92); g.stroke()
+      // 侧脉
+      g.lineWidth = 0.6
+      for (const f of [0.32, 0.55, 0.76]) {
+        const py = -leaf * f
+        g.beginPath(); g.moveTo(0, py); g.quadraticCurveTo(-leaf * 0.3, py - leaf * 0.05, -leaf * 0.52, py - leaf * 0.16); g.stroke()
+        g.beginPath(); g.moveTo(0, py); g.quadraticCurveTo(leaf * 0.3, py - leaf * 0.05, leaf * 0.52, py - leaf * 0.16); g.stroke()
+      }
+      g.restore()
+    }
+
+    // 一条垂挂藤蔓：根粗梢细、渐变、叶 + 嫩芽 + 卷须 + 偶尔小花
+    const hangVine = (xTop: number, len: number, amp: number, thick: number, alpha: number, phase: number, seedOff: number) => {
+      const px = (t: number) => xTop + amp * Math.sin(t / 58 + phase) + amp * 0.32 * Math.sin(t / 23 + phase * 1.7)
+      // 主藤：分段画，根粗梢细 + 颜色渐变
+      const seg = 5
+      for (let t = 0; t < len; t += seg) {
+        const r = t / len
+        const w = thick * (1 - 0.58 * r)          // 根粗梢细
+        // 由深到浅：根 (60,122,52) → 梢 (140,192,104)，带透明度
+        const cr = Math.round(60 + (140 - 60) * r)
+        const cg = Math.round(122 + (192 - 122) * r)
+        const cb = Math.round(52 + (104 - 52) * r)
+        g.strokeStyle = `rgba(${cr},${cg},${cb},${alpha * (1 - 0.15 * r)})`
+        g.lineWidth = Math.max(1.2, w)
+        g.lineCap = 'round'
+        g.beginPath()
+        g.moveTo(px(t), t)
+        g.lineTo(px(Math.min(t + seg, len)), Math.min(t + seg, len))
+        g.stroke()
+      }
+      // 藤条高光（一条细亮线）
+      g.strokeStyle = `rgba(176, 220, 138, ${alpha * 0.55})`
+      g.lineWidth = Math.max(0.8, thick * 0.2)
+      g.beginPath()
+      g.moveTo(px(0) - thick * 0.18, -4)
+      for (let t = 0; t <= len; t += 5) g.lineTo(px(t) - thick * 0.18, t)
+      g.stroke()
+
+      // 沿藤的叶子（交替左右，越往下越小）
+      let k = 0
+      for (let t = 16; t < len - 12; t += 17) {
+        const side = (k % 2 === 0) ? 1 : -1
+        const scale = 1 - 0.35 * (t / len)
+        const lx = px(t)
+        vineLeaf(lx, t, side * 0.55, (8 + rnd() * 4) * scale, Math.min(1, alpha * (0.92 + rnd() * 0.12)))
+        // 叶柄连到藤
+        g.strokeStyle = `rgba(70,122,58,${alpha * 0.75})`
+        g.lineWidth = 1.3
+        g.beginPath(); g.moveTo(lx, t); g.lineTo(lx + side * 5, t - 7); g.stroke()
+        k++
+      }
+
+      // 小花点缀（每藤 1~2 朵，五瓣）
+      const flowerCount = len > 130 ? 2 : 1
+      for (let f = 0; f < flowerCount; f++) {
+        const t = len * (0.28 + 0.42 * f) + seedOff * 3
+        if (t >= len - 10) continue
+        const fx = px(t) + (f % 2 === 0 ? 7 : -7)
+        const fy = t
+        const fr = 3.4 + rnd() * 1.4
+        g.fillStyle = `rgba(255, 248, 236, ${alpha * 0.95})`
+        for (let p = 0; p < 5; p++) {
+          const a = p / 5 * TAU
+          g.beginPath()
+          g.ellipse(fx + Math.cos(a) * fr * 0.85, fy + Math.sin(a) * fr * 0.85, fr * 0.62, fr * 0.5, a, 0, TAU)
+          g.fill()
+        }
+        g.fillStyle = `rgba(${Math.round(250)}, ${Math.round(206)}, ${Math.round(110)}, ${alpha})`
+        g.beginPath(); g.arc(fx, fy, fr * 0.42, 0, TAU); g.fill()
+      }
+
+      // 末端嫩芽（叶尖）+ 卷须
+      const ex = px(len), ey = len
+      vineLeaf(ex, ey, -0.3, 7, alpha * 0.95)
+      g.strokeStyle = `rgba(84, 136, 64, ${alpha * 0.85})`
+      g.lineWidth = Math.max(1, thick * 0.32)
+      g.beginPath()
+      const dir = rnd() > 0.5 ? 1 : -1
+      for (let a = 0; a <= 11; a++) {
+        const ang = a * 0.6
+        const rr = 1.6 + a * 0.5
+        const cx = ex + dir * Math.cos(ang) * rr
+        const cy = ey + 6 + Math.sin(ang) * rr
+        if (a === 0) g.moveTo(cx, cy); else g.lineTo(cx, cy)
+      }
+      g.stroke()
+    }
+
+    // 左右两边：长藤（缩短，不再垂到地面）
+    hangVine(46, 186, 14, 12, 0.9, 0.3, 1)
+    hangVine(W - 52, 172, 13, 11, 0.88, 1.4, 2)
+    // 左右各一条更短的变化藤
+    hangVine(104, 104, 9, 7, 0.72, 2.1, 3)
+    hangVine(W - 120, 96, 8, 6.5, 0.7, 4.0, 4)
+
+    // 上方短藤：更短，错落分布
+    const shortX = [246, 428, 616, 808, 1004]
+    shortX.forEach((x, i) => {
+      hangVine(x, 40 + rnd() * 34, 6 + rnd() * 3, 5 + rnd() * 1.2, 0.7 + rnd() * 0.12, i * 1.1, i + 5)
+    })
     void tint
     this.ground = c
     return c
@@ -1293,4 +1461,29 @@ export function hueShift(hex: string, deg: number, satMul = 1.0, lightMul = 1.0)
   }
   const to = (v: number) => Math.round(v * 255).toString(16).padStart(2, '0')
   return `#${to(rr)}${to(gg)}${to(bb)}`
+}
+
+
+export interface VineDef {
+  xTop: number
+  len: number
+  amp: number
+  phase: number
+}
+export const CLIMB_VINES: VineDef[] = [
+  { xTop: 46, len: 186, amp: 14, phase: 0.3 },
+  { xTop: 1188, len: 172, amp: 13, phase: 1.4 },
+  { xTop: 104, len: 104, amp: 9, phase: 2.1 },
+  { xTop: 1120, len: 96, amp: 8, phase: 4.0 },
+  { xTop: 246, len: 52, amp: 7, phase: 0 },
+  { xTop: 428, len: 46, amp: 8, phase: 1.1 },
+  { xTop: 616, len: 58, amp: 6, phase: 2.2 },
+  { xTop: 808, len: 44, amp: 9, phase: 3.3 },
+  { xTop: 1004, len: 54, amp: 7, phase: 4.4 },
+]
+/** 藤蔓在参数 u(0..1) 处的坐标（u=0 顶部，u=1 末端） */
+export function vinePoint(v: VineDef, u: number): { x: number; y: number } {
+  const t = u * v.len
+  const x = v.xTop + v.amp * Math.sin(t / 58 + v.phase) + v.amp * 0.32 * Math.sin(t / 23 + v.phase * 1.7)
+  return { x, y: t }
 }

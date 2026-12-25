@@ -1,0 +1,1473 @@
+/**
+ * 桌面漫游模式（桌面图标互动）：
+ *   8 只植物手办缩小到与桌面文件夹图标相近的尺寸（≈ 图标 × 1.3），生活在整块桌面（主屏工作区）上，
+ *   能识别真实的桌面软件图标 / 文件夹 / 文件：
+ *     - 靠近：主动走到某个图标旁，转身面向它、冒气泡报出名字、蹦一下
+ *     - 悬停：鼠标停在宠物身上时它转向鼠标、暂停漫游并给出提示（点我 / 拖我）
+ *     - 跟随：鼠标靠近时小家伙会好奇地跟两步
+ *     - 拖拽到图标上：图标出现高亮选中框，松手即“认住并选中”该图标（绑定伙伴关系）
+ *     - 点击：未绑定图标时打招呼；绑定后单击 = 打开对应项目（shell.openPath）
+ *   覆盖窗自身完全鼠标穿透，只有鼠标真的在宠物身上时才临时接收事件，桌面图标与其它软件始终可正常操作。
+ */
+
+import type { DesktopIconInfo, DesktopIconsPayload } from '../shared/types'
+import { DesktopPet3D, type DeskPetDraw } from './pet/DesktopPet3D'
+import type { PetSpecies } from './pet/PetRenderer'
+import {
+  MODEL_BRIGHTNESS_DEFAULT,
+  MODEL_BRIGHTNESS_STEP,
+  brightnessToFrac,
+  clampModelBrightness,
+  fracToBrightness,
+  loadModelBrightness,
+  saveModelBrightness
+} from './pet/brightness'
+
+const cvs = document.getElementById('dpet-canvas') as HTMLCanvasElement
+const ctx = cvs.getContext('2d')!
+
+const errs: string[] = []
+;(window as unknown as { __dpetErrors?: string[] }).__dpetErrors = errs
+window.addEventListener('error', (e) => errs.push(String(e.message || e.error)))
+window.addEventListener('unhandledrejection', (e) => errs.push('rejection: ' + String((e as PromiseRejectionEvent).reason)))
+
+// —— preload 桥接（纯浏览器预览时退化为一组空操作）——
+const noop = () => {}
+const noopSub = () => noop
+const api: typeof window.plantPet = window.plantPet ?? ({
+  desktopHitTest: noop, onDesktopIcons: noopSub, onDesktopLayout: noopSub,
+  getDesktopIcons: async () => null, refreshDesktopIcons: async () => null,
+  desktopOpenItem: async () => ({ ok: false }),
+  showContextMenu: noop, showMiniPanel: noop, openSolo: noop,
+  petDrag: noop, petHitTest: noop, petToggle: noop, petHide: noop, setClickThrough: noop,
+  emitPlayerState: noop, onPetPlayerState: noopSub, onPetCommand: noopSub,
+  setModelBrightness: noop, onModelBrightness: noopSub,
+  listTracks: async () => [], removeTrack: async () => true, importFolder: async () => 0,
+  onLibraryChanged: noopSub, search: async () => [], download: async () => ({ ok: false }),
+  cancelDownload: noop, onDownloadProgress: noopSub, getPaths: async () => ({ data: '', music: '' }),
+  openExternal: noop, minimize: noop, closeToTray: noop, quit: noop
+} as typeof window.plantPet)
+
+// ---------------------------------------------------------------------------
+// 画布与尺寸
+// ---------------------------------------------------------------------------
+
+let W = Math.max(320, window.innerWidth || 1920)
+let H = Math.max(240, window.innerHeight || 1040)
+const DPR = (): number => Math.min(2, Math.max(1.5, window.devicePixelRatio || 1))
+
+function setupCanvas(): void {
+  const ss = DPR()
+  cvs.width = Math.round(W * ss)
+  cvs.height = Math.round(H * ss)
+  ctx.setTransform(ss, 0, 0, ss, 0, 0)
+}
+setupCanvas()
+
+function clamp(x: number, lo: number, hi: number): number {
+  return x < lo ? lo : x > hi ? hi : x
+}
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let t = Math.imul(a ^ (a >>> 15), 1 | a)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+const rng = mulberry32(20261224)
+
+// ---------------------------------------------------------------------------
+// 桌面图标快照
+// ---------------------------------------------------------------------------
+
+let icons: DesktopIconInfo[] = []
+let iconById = new Map<string, DesktopIconInfo>()
+let iconSize = 48
+let payloadSource: DesktopIconsPayload['source'] = 'none'
+let screenW = W
+let screenH = H
+let petH = 64
+let petW = 46
+
+function updatePetScale(): void {
+  petH = Math.max(42, Math.round(iconSize * 1.3))
+  petW = Math.max(30, Math.round(petH * 0.74))
+}
+
+function applyPayload(payload: DesktopIconsPayload): void {
+  if (!payload || !Array.isArray(payload.icons)) return
+  icons = payload.icons.map((ic) => ({ ...ic }))
+  iconById = new Map(icons.map((ic) => [ic.id, ic]))
+  payloadSource = payload.source
+  if (payload.iconSize && payload.iconSize !== iconSize) {
+    iconSize = payload.iconSize
+    updatePetScale()
+  }
+  if (payload.screen) {
+    screenW = payload.screen.width
+    screenH = payload.screen.height
+  }
+  // 图标消失 / 样式更新后的状态清理
+  for (const p of pets) {
+    if (p.bondedId && !iconById.has(p.bondedId)) {
+      p.bondedId = null
+      p.targetIconId = null
+      if (p.state === 'bond') { p.state = 'idle'; p.stateT = 0; p.nextThinkAt = nowSec() + 0.6 }
+      say(p, '图标不见了…', undefined, 1.6)
+    }
+    if (p.targetIconId && !iconById.has(p.targetIconId)) {
+      p.targetIconId = null
+      if (p.state === 'walk' && p.afterWalk === 'greet') { p.state = 'idle'; p.stateT = 0; p.nextThinkAt = nowSec() + 0.4 }
+    }
+  }
+  if (dropTargetId && !iconById.has(dropTargetId)) dropTargetId = null
+}
+
+function iconAt(x: number, y: number, pad = 6): DesktopIconInfo | null {
+  for (let i = icons.length - 1; i >= 0; i--) {
+    const ic = icons[i]
+    if (x >= ic.x - pad && x <= ic.x + ic.w + pad && y >= ic.y - pad && y <= ic.y + ic.h + pad) return ic
+  }
+  return null
+}
+
+function shortName(s: string, max = 9): string {
+  return s.length > max ? s.slice(0, max - 1) + '…' : s
+}
+
+// ---------------------------------------------------------------------------
+// 音效（Web Audio 合成小风铃）
+// ---------------------------------------------------------------------------
+
+let audioCtx: AudioContext | null = null
+function chime(notes: number[], vol = 0.045): void {
+  try {
+    const AC = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    if (!AC) return
+    audioCtx = audioCtx ?? new AC()
+    const t0 = audioCtx.currentTime
+    notes.forEach((f, i) => {
+      const o = audioCtx!.createOscillator()
+      const g = audioCtx!.createGain()
+      o.type = 'sine'
+      o.frequency.value = f
+      const s = t0 + i * 0.075
+      g.gain.setValueAtTime(0, s)
+      g.gain.linearRampToValueAtTime(vol, s + 0.012)
+      g.gain.exponentialRampToValueAtTime(0.0001, s + 0.38)
+      o.connect(g)
+      g.connect(audioCtx!.destination)
+      o.start(s)
+      o.stop(s + 0.42)
+    })
+  } catch { /* 静音环境忽略 */ }
+}
+
+const PET_CHIME: Record<string, number[]> = {
+  leaf: [523.25, 659.25, 783.99],
+  flower: [587.33, 783.99, 880.0],
+  sapling: [493.88, 587.33, 783.99],
+  mushroom: [783.99, 659.25, 587.33],
+  sprout: [587.33, 740.0, 880.0],
+  berry: [880.0, 783.99, 659.25],
+  clover: [659.25, 783.99, 1046.5],
+  cactus: [523.25, 659.25, 740.0]
+}
+
+// ---------------------------------------------------------------------------
+// 宠物定义与状态
+// ---------------------------------------------------------------------------
+
+interface PetDef {
+  id: string
+  species: PetSpecies
+  name: string
+  accent: string
+}
+
+const PET_DEFS: PetDef[] = [
+  { id: 'd-leaf', species: 'leaf', name: '绿萝叶灵', accent: '#8FC08A' },
+  { id: 'd-flower', species: 'flower', name: '向日葵团子', accent: '#F4C86A' },
+  { id: 'd-sapling', species: 'sapling', name: '松树苗苗', accent: '#7FB583' },
+  { id: 'd-mushroom', species: 'mushroom', name: '发光蘑菇仔', accent: '#E8928C' },
+  { id: 'd-sprout', species: 'sprout', name: '小豆芽', accent: '#CFE2A4' },
+  { id: 'd-berry', species: 'berry', name: '小莓果', accent: '#F0707E' },
+  { id: 'd-clover', species: 'clover', name: '四叶草', accent: '#63AD7F' },
+  { id: 'd-cactus', species: 'cactus', name: '仙人掌宝宝', accent: '#6FB8A2' }
+]
+
+type PetState = 'idle' | 'walk' | 'greet' | 'bond' | 'drag'
+type AfterWalk = 'idle' | 'greet' | 'bond' | 'stroll'
+
+interface Bubble {
+  title: string
+  sub?: string
+  until: number
+  tone: 'info' | 'hint' | 'happy'
+}
+
+interface DPet {
+  def: PetDef
+  idx: number
+  x: number
+  y: number
+  facing: number
+  tilt: number
+  lift: number
+  liftV: number
+  phase: number
+  state: PetState
+  stateT: number
+  nextThinkAt: number
+  targetIconId: string | null
+  bondedId: string | null
+  afterWalk: AfterWalk
+  strollX: number
+  strollY: number
+  bubble: Bubble | null
+  joy: number
+  walking: boolean
+  hover: boolean
+  hoverT: number
+  turnT: number
+  lastFacing: number
+}
+
+const pets: DPet[] = []
+
+function nowSec(): number {
+  return performance.now() / 1000
+}
+
+function say(p: DPet, title: string, sub: string | undefined, dur = 2.2, tone: Bubble['tone'] = 'info'): void {
+  p.bubble = { title, sub, until: nowSec() + dur, tone }
+}
+
+function initPets(): void {
+  pets.length = 0
+  const baseX = W * 0.5
+  const baseY = H - 44
+  PET_DEFS.forEach((def, i) => {
+    const x = clamp(baseX + (i - 3.5) * (petW + 14), 40, W - 40)
+    pets.push({
+      def,
+      idx: i,
+      x,
+      y: baseY + (i % 2) * 6,
+      facing: i < 4 ? 1 : -1,
+      tilt: 0,
+      lift: 0,
+      liftV: 0,
+      phase: rng() * Math.PI * 2,
+      state: 'idle',
+      stateT: 0,
+      nextThinkAt: nowSec() + 0.8 + i * 0.45 + rng() * 0.6,
+      targetIconId: null,
+      bondedId: null,
+      afterWalk: 'idle',
+      strollX: x,
+      strollY: baseY,
+      bubble: null,
+      joy: 0,
+      walking: false,
+      hover: false,
+      hoverT: 0,
+      turnT: 0,
+      lastFacing: i < 4 ? 1 : -1
+    })
+  })
+}
+
+/** 判断 (x, y) 附近是否已有别的小家伙站着（避免叠在一起） */
+function occupiedByOther(x: number, y: number, self: DPet, gapX = petW * 0.82, gapY = petH * 0.46): boolean {
+  for (const q of pets) {
+    if (q === self) continue
+    if (Math.abs(q.x - x) < gapX && Math.abs(q.y - y) < gapY) return true
+  }
+  return false
+}
+
+/** 宠物站到某个图标旁边时的落脚点（优先右侧；右侧被占/贴边时改左侧，再挤就错开一格） */
+function iconAnchor(ic: DesktopIconInfo, p: DPet): { x: number; y: number } {
+  const rightX = ic.x + ic.w + 10 + petW * 0.5
+  const leftX = ic.x - 10 - petW * 0.5
+  const baseY = clamp(ic.y + ic.h + 8, 50, H - 12)
+  const lo = 18
+  const hi = W - 18
+  const cands: Array<{ x: number; y: number }> = []
+  const push = (x: number, y: number): void => { if (x >= lo && x <= hi) cands.push({ x, y }) }
+  push(rightX, baseY)
+  push(leftX, baseY)
+  push(rightX + petW * 0.95, baseY)
+  push(leftX - petW * 0.95, baseY)
+  push(rightX, baseY + petH * 0.62)
+  push(leftX, baseY + petH * 0.62)
+  for (const c of cands) if (!occupiedByOther(c.x, c.y, p)) return c
+  // 四周都挤：退回贴图标右侧
+  return { x: clamp(rightX <= W - 14 ? rightX : leftX, lo, hi), y: baseY }
+}
+
+/** 在附近挑一个不压到别人的散步落点 */
+function pickStrollSpot(p: DPet): { x: number; y: number } {
+  for (let i = 0; i < 10; i++) {
+    const ang = rng() * Math.PI * 2
+    const r = 70 + rng() * 170
+    const x = clamp(p.x + Math.cos(ang) * r, 44, W - 44)
+    const y = clamp(p.y + Math.sin(ang) * r * 0.55, petH + 20, H - 22)
+    if (!occupiedByOther(x, y, p, petW * 1.05, petH * 0.58)) return { x, y }
+  }
+  return { x: clamp(p.x + petW * 1.15, 44, W - 44), y: p.y }
+}
+
+function faceTo(p: DPet, tx: number): void {
+  if (Math.abs(tx - p.x) < 3) return
+  p.facing = tx >= p.x ? 1 : -1
+}
+
+function hop(p: DPet, power = 150): void {
+  p.liftV = Math.max(p.liftV, power)
+}
+
+// ---------------------------------------------------------------------------
+// 粒子（爱心 / 星光 / 小火花）
+// ---------------------------------------------------------------------------
+
+interface Fx {
+  x: number
+  y: number
+  vx: number
+  vy: number
+  life: number
+  max: number
+  kind: 'heart' | 'star' | 'spark'
+  color: string
+  size: number
+  rot: number
+}
+
+const fx: Fx[] = []
+
+function burst(x: number, y: number, kind: Fx['kind'], color: string, n: number, power = 70): void {
+  for (let i = 0; i < n; i++) {
+    const a = rng() * Math.PI * 2
+    const v = power * (0.35 + rng() * 0.75)
+    fx.push({
+      x, y,
+      vx: Math.cos(a) * v,
+      vy: Math.sin(a) * v - 46,
+      life: 0.55 + rng() * 0.45,
+      max: 1,
+      kind,
+      color,
+      size: (kind === 'heart' ? 8 : kind === 'star' ? 8 : 4) * (0.7 + rng() * 0.6),
+      rot: rng() * Math.PI * 2
+    })
+    const f = fx[fx.length - 1]
+    f.max = f.life
+  }
+  if (fx.length > 220) fx.splice(0, fx.length - 220)
+}
+
+function updateFx(dt: number): void {
+  for (let i = fx.length - 1; i >= 0; i--) {
+    const f = fx[i]
+    f.life -= dt
+    if (f.life <= 0) { fx.splice(i, 1); continue }
+    f.vy += 90 * dt
+    f.x += f.vx * dt
+    f.y += f.vy * dt
+    f.vx *= 0.985
+    f.rot += dt * 2
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 指针与交互状态
+// ---------------------------------------------------------------------------
+
+const mouse = { x: -1, y: -1, inside: false }
+let hoverPet: DPet | null = null
+let dragPet: DPet | null = null
+let dragOffset = { x: 0, y: 0 }
+let press = { x: 0, y: 0, moved: false }
+let dropTargetId: string | null = null
+let lastClickAt = 0
+let lastClickPet: DPet | null = null
+let hintHideAt = 0
+
+// —— 模型亮度调试面板（底部滑块，右键菜单 / 点击提示条里的「☀ 亮度」打开）——
+let brightness = loadModelBrightness()
+let brightPanelOpen = false
+let brightDragging = false
+let hintRect = { x: 0, y: 0, w: 0, h: 0 }
+let brightCard = { x: 0, y: 0, w: 0, h: 0 }
+let brightTrack = { x: 0, w: 0, y: 0 }
+
+/** 应用亮度系数：更新 3D 曝光 + 写入 localStorage；broadcast=true 时同步给其它宠物窗口 */
+function applyBrightness(v: number, broadcast = true): void {
+  brightness = clampModelBrightness(v)
+  renderer3d?.setBrightness(brightness)
+  saveModelBrightness(brightness)
+  if (broadcast) api.setModelBrightness(brightness)
+}
+
+function brightKnobX(): number {
+  return brightTrack.x + brightTrack.w * brightnessToFrac(brightness)
+}
+
+/** 命中检测：返回 'track'（滑轨/滑块上）| 'card'（卡片其它区域）| null */
+function brightPanelHit(x: number, y: number): 'track' | 'card' | null {
+  if (!brightPanelOpen) return null
+  const c = brightCard
+  if (c.w <= 0 || x < c.x || y < c.y || x > c.x + c.w || y > c.y + c.h) return null
+  if (y > brightTrack.y - 24 && y < brightTrack.y + 26 && x > brightTrack.x - 22 && x < brightTrack.x + brightTrack.w + 22) return 'track'
+  return 'card'
+}
+
+function setBrightnessFromX(clientX: number): void {
+  const f = (clientX - brightTrack.x) / Math.max(1, brightTrack.w)
+  applyBrightness(fracToBrightness(f))
+}
+
+function sendHit(active: boolean): void {
+  // 每次指针移动都同步一次（主进程侧有状态去重），避免窗口重显后状态错位
+  api.desktopHitTest(active)
+}
+
+function petAt(x: number, y: number): DPet | null {
+  for (let i = pets.length - 1; i >= 0; i--) {
+    const p = pets[i]
+    const cx = p.x
+    const cy = p.y - petH * 0.5 - p.lift
+    const rx = petW * 0.64
+    const ry = petH * 0.68
+    const nx = (x - cx) / rx
+    const ny = (y - cy) / ry
+    if (nx * nx + ny * ny <= 1) return p
+  }
+  return null
+}
+
+function releasePet(p: DPet): void {
+  if (p.state === 'drag') {
+    p.state = 'idle'
+    p.stateT = 0
+    p.nextThinkAt = nowSec() + 0.25
+  }
+}
+
+function bondPet(p: DPet, ic: DesktopIconInfo): void {
+  // 一个图标只认一只小家伙
+  for (const q of pets) {
+    if (q !== p && q.bondedId === ic.id) {
+      q.bondedId = null
+      if (q.state === 'bond') { q.state = 'idle'; q.stateT = 0; q.nextThinkAt = nowSec() + 0.8 }
+      say(q, '那我去找别的好朋友～', undefined, 1.6, 'info')
+    }
+  }
+  p.bondedId = ic.id
+  p.targetIconId = ic.id
+  p.afterWalk = 'bond'
+  p.state = 'walk'
+  p.stateT = 0
+  p.joy = 1
+  hop(p, 135)
+  say(p, `选中了「${shortName(ic.name)}」`, '再点我打开它', 2.4, 'happy')
+  burst(p.x, p.y - petH * 0.6 - p.lift, 'heart', '#F7A8B0', 5)
+  burst(p.x, p.y - petH * 0.7 - p.lift, 'star', '#F5D97A', 4, 90)
+  chime(PET_CHIME[p.def.species] ?? [523.25, 659.25, 783.99])
+}
+
+function onClickPet(p: DPet): void {
+  const now = nowSec()
+  p.joy = 1
+  hop(p, 150)
+  burst(p.x, p.y - petH * 0.75 - p.lift, 'heart', '#F7A8B0', 3)
+  burst(p.x, p.y - petH * 0.8 - p.lift, 'star', '#F5D97A', 2, 60)
+
+  const bonded = p.bondedId ? iconById.get(p.bondedId) ?? null : null
+  if (bonded) {
+    say(p, `打开「${shortName(bonded.name)}」`, undefined, 1.5, 'happy')
+    chime([783.99, 1046.5])
+    void api.desktopOpenItem(bonded.id).then((res) => {
+      if (res && res.ok) {
+        burst(p.x, p.y - petH * 0.8, 'star', '#FFE08A', 6, 100)
+        say(p, `「${shortName(bonded.name)}」打开啦`, undefined, 1.8, 'happy')
+      } else {
+        say(p, `打不开：${shortName(res?.error || '未知原因', 12)}`, undefined, 2.4, 'info')
+      }
+    }).catch(() => say(p, '打不开…', undefined, 1.8, 'info'))
+    return
+  }
+
+  // 正站在某个图标旁（刚认出它）：单击 = 与它绑定，相当于“选中”
+  if (p.targetIconId) {
+    const ic = iconById.get(p.targetIconId)
+    if (ic) { bondPet(p, ic); return }
+  }
+  say(p, `${p.def.name}：在呢～`, '拖我去桌面图标上试试', 1.8, 'happy')
+  chime(PET_CHIME[p.def.species] ?? [523.25, 659.25, 783.99], 0.04)
+}
+
+window.addEventListener('mousemove', (e) => {
+  mouse.x = e.clientX
+  mouse.y = e.clientY
+  mouse.inside = true
+
+  // 亮度滑块拖动中：按指针位置实时改亮度
+  if (brightDragging) {
+    setBrightnessFromX(e.clientX)
+    sendHit(true)
+    return
+  }
+  // 指针在亮度面板上：面板需要接收点击，且不让下面的宠物抢悬停
+  if (brightPanelHit(e.clientX, e.clientY)) {
+    if (hoverPet) hoverPet.hover = false
+    hoverPet = null
+    sendHit(true)
+    return
+  }
+
+  if (dragPet) {
+    if (!press.moved && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 4) {
+      press.moved = true
+      dragPet.state = 'drag'
+      dragPet.stateT = 0
+      dragPet.bubble = null
+    }
+    if (press.moved) {
+      const p = dragPet
+      p.x = clamp(e.clientX - dragOffset.x, 10, W - 10)
+      p.y = clamp(e.clientY - dragOffset.y, petH * 0.5, H - 8)
+      p.facing = p.x < W * 0.5 ? -1 : 1
+      const over = iconAt(p.x, p.y - petH * 0.45, 10)
+      dropTargetId = over ? over.id : null
+      p.tilt = clamp((e.movementX || 0) * 0.03, -0.2, 0.2)
+    }
+    sendHit(true)
+    return
+  }
+
+  const hit = petAt(mouse.x, mouse.y)
+  if (hit !== hoverPet) {
+    if (hoverPet) hoverPet.hover = false
+    hoverPet = hit
+    if (hit) {
+      hit.hover = true
+      hit.hoverT = 0
+      // 若正在走向图标途中被打断（悬停只是暂停），保持原状态
+    }
+  }
+  sendHit(!!hit)
+})
+
+window.addEventListener('mouseleave', () => {
+  mouse.inside = false
+  if (dragPet) return
+  if (hoverPet) hoverPet.hover = false
+  hoverPet = null
+  sendHit(false)
+})
+
+window.addEventListener('mousedown', (e) => {
+  if (e.button !== 0) return
+  // 亮度面板优先：点/拖滑轨改亮度；点卡片空白处不穿透到桌面
+  const bpHit = brightPanelHit(e.clientX, e.clientY)
+  if (bpHit) {
+    e.preventDefault()
+    if (bpHit === 'track' || Math.abs(e.clientX - brightKnobX()) <= 22) {
+      brightDragging = true
+      setBrightnessFromX(e.clientX)
+    }
+    return
+  }
+  if (brightPanelOpen) brightPanelOpen = false
+  const hit = petAt(e.clientX, e.clientY)
+  if (!hit) return
+  mouse.x = e.clientX
+  mouse.y = e.clientY
+  e.preventDefault()
+  dragPet = hit
+  dragOffset = { x: e.clientX - hit.x, y: e.clientY - hit.y }
+  press = { x: e.clientX, y: e.clientY, moved: false }
+  dropTargetId = null
+  hit.hover = true
+  hoverPet = hit
+  sendHit(true)
+})
+
+window.addEventListener('mouseup', (e) => {
+  if (brightDragging) {
+    brightDragging = false
+    sendHit(true)
+    return
+  }
+  if (!dragPet) return
+  const p = dragPet
+  dragPet = null
+  const wasMoved = press.moved
+  press.moved = false
+
+  if (!wasMoved) {
+    // 单击（同时识别双击）
+    const t = performance.now()
+    const isDouble = lastClickPet === p && t - lastClickAt < 320
+    lastClickPet = p
+    lastClickAt = t
+    onClickPet(p)
+    if (isDouble && !p.bondedId) {
+      // 双击未绑定的宠物：唤起主窗口
+      api.showMiniPanel()
+    }
+    releasePet(p)
+    return
+  }
+
+  // 拖拽松手：落在图标上 → 认住并选中该图标
+  const target = dropTargetId ? iconById.get(dropTargetId) ?? null : null
+  dropTargetId = null
+  if (target) {
+    bondPet(p, target)
+  } else {
+    p.state = 'idle'
+    p.stateT = 0
+    p.nextThinkAt = nowSec() + 0.4 + rng() * 0.5
+    p.tilt = 0
+    hop(p, 60)
+    burst(p.x, p.y - 2, 'spark', '#DCEFC8', 4, 50)
+  }
+  const hit = petAt(e.clientX, e.clientY)
+  hoverPet = hit && hit !== p ? hit : null
+  sendHit(!!hoverPet)
+})
+
+window.addEventListener('dblclick', (e) => {
+  if (brightPanelHit(e.clientX, e.clientY)) {
+    e.preventDefault()
+    applyBrightness(MODEL_BRIGHTNESS_DEFAULT)
+  }
+})
+
+window.addEventListener('mousewheel', (e: Event) => {
+  const we = e as WheelEvent
+  if (!brightPanelHit(we.clientX, we.clientY)) return
+  we.preventDefault()
+  const dir = we.deltaY < 0 ? 1 : -1
+  applyBrightness(brightness + dir * MODEL_BRIGHTNESS_STEP)
+}, { passive: false })
+
+window.addEventListener('contextmenu', (e) => {
+  e.preventDefault()
+  const hit = petAt(e.clientX, e.clientY)
+  api.showContextMenu({
+    desktop: true,
+    solo: false,
+    id: hit?.def.id ?? 'd-leaf',
+    species: hit?.def.species ?? 'leaf',
+    name: hit?.def.name ?? '小家伙',
+    big: false,
+    variant: hit?.idx ?? 0
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 行为更新
+// ---------------------------------------------------------------------------
+
+function chooseNext(p: DPet, now: number): void {
+  const claimed = new Set<string>()
+  for (const q of pets) {
+    if (q === p) continue
+    if (q.targetIconId) claimed.add(q.targetIconId)
+    if (q.bondedId) claimed.add(q.bondedId)
+  }
+
+  // 72% 概率去找一个图标，否则在附近散个步
+  if (icons.length && rng() < 0.72) {
+    let cands = icons.filter((ic) => ic.id !== p.bondedId && !claimed.has(ic.id))
+    // 落脚点已被别人占住的图标也不去，避免两只叠在同一处
+    cands = cands.filter((ic) => !occupiedByOther(iconAnchor(ic, p).x, iconAnchor(ic, p).y, p, petW * 0.9, petH * 0.5))
+    if (!cands.length) cands = icons.filter((ic) => ic.id !== p.bondedId && !claimed.has(ic.id))
+    if (cands.length) {
+      const scored = cands
+        .map((ic) => {
+          const a = iconAnchor(ic, p)
+          return { ic, d: Math.hypot(a.x - p.x, a.y - p.y) }
+        })
+        .sort((a, b) => a.d - b.d)
+      const near = scored.filter((s) => s.d < 620)
+      const pool = near.length ? near.slice(0, 9) : scored.slice(0, 3)
+      const pick = pool[Math.floor(rng() * pool.length)]
+      p.targetIconId = pick.ic.id
+      p.afterWalk = 'greet'
+      p.state = 'walk'
+      p.stateT = 0
+      return
+    }
+  }
+  const spot = pickStrollSpot(p)
+  p.strollX = spot.x
+  p.strollY = spot.y
+  p.targetIconId = null
+  p.afterWalk = 'stroll'
+  p.state = 'walk'
+  p.stateT = 0
+}
+
+function updatePets(dt: number, now: number): void {
+  for (const p of pets) {
+    p.stateT += dt
+    p.joy = Math.max(0, p.joy - dt * 0.55)
+    p.walking = false
+
+    // 朝向变化时给一个轻微“转身”缓冲
+    if (p.facing !== p.lastFacing) {
+      p.lastFacing = p.facing
+      p.turnT = 0.22
+    }
+    if (p.turnT > 0) p.turnT = Math.max(0, p.turnT - dt)
+
+    // 垂直弹跳
+    if (p.lift > 0 || p.liftV !== 0) {
+      if (p.state === 'drag') {
+        p.lift += (8 - p.lift) * Math.min(1, dt * 10)
+        p.liftV = 0
+      } else {
+        p.liftV -= 900 * dt
+        p.lift += p.liftV * dt
+        if (p.lift <= 0) {
+          p.lift = 0
+          if (p.liftV < -140) p.liftV = -p.liftV * 0.32
+          else p.liftV = 0
+        }
+      }
+    } else if (p.state === 'drag') {
+      p.lift += (8 - p.lift) * Math.min(1, dt * 10)
+    }
+
+    if (p.state === 'drag') {
+      p.tilt += (clamp(p.tilt, -0.26, 0.26) - p.tilt) * Math.min(1, dt * 8)
+      p.walking = false
+      continue
+    }
+
+    // —— 悬停：暂停漫游，转身看鼠标 ——
+    if (hoverPet === p) {
+      p.hoverT += dt
+      faceTo(p, mouse.x)
+      let targetTilt = clamp((mouse.x - p.x) / 260, -0.16, 0.16)
+      if (mouse.y < p.y - petH * 0.8) targetTilt += 0.06
+      p.tilt += (targetTilt - p.tilt) * Math.min(1, dt * 8)
+      continue
+    }
+    p.hoverT = 0
+
+    // —— 鼠标靠近：跟随 / 注视（不打断“去图标”与“已绑定”状态） ——
+    const cursorNear = mouse.inside && !dragPet
+    const cdx = mouse.x - p.x
+    const cdy = mouse.y - (p.y - petH * 0.5)
+    const cdist = Math.hypot(cdx, cdy)
+
+    if (p.state === 'bond' && p.bondedId) {
+      // 守在绑定的图标旁：图标位置变了就小跑跟过去
+      const ic = iconById.get(p.bondedId)
+      if (!ic) {
+        p.bondedId = null
+        p.state = 'idle'
+        p.stateT = 0
+        p.nextThinkAt = now + 0.5
+        continue
+      }
+      const a = iconAnchor(ic, p)
+      const dx = a.x - p.x
+      const dy = a.y - p.y
+      const d = Math.hypot(dx, dy)
+      if (d > 3) {
+        const step = Math.min(d, 100 * dt)
+        p.x += (dx / d) * step
+        p.y += (dy / d) * step
+        p.walking = d > 6
+      }
+      // 看着自己的图标（鼠标凑得很近时先看鼠标）
+      if (cdist < 110 && cursorNear) faceTo(p, mouse.x)
+      else faceTo(p, ic.x + ic.w * 0.5)
+      const targetTilt = Math.sin(now * 1.6 + p.phase) * 0.035 + (p.joy > 0.5 ? -0.06 : 0)
+      p.tilt += (targetTilt - p.tilt) * Math.min(1, dt * 7)
+      // 偶尔歪头卖萌
+      if (now > p.nextThinkAt && p.hoverT <= 0) {
+        p.nextThinkAt = now + 4 + rng() * 5
+        p.joy = Math.min(1, p.joy + 0.35)
+        burst(p.x, p.y - petH * 0.85 - p.lift, 'heart', '#F7B7C4', 2)
+      }
+      continue
+    }
+
+    // 跟随鼠标：只在非“去图标”的路上，且鼠标在附近
+    if (cursorNear && cdist < 190 && p.state !== 'greet') {
+      const goingToIcon = p.afterWalk === 'greet'
+      if (!goingToIcon) {
+        faceTo(p, mouse.x)
+        if (cdist > 78) {
+          const speed = 58
+          const step = Math.min(cdist - 70, speed * dt)
+          p.x = clamp(p.x + (cdx / cdist) * step, 26, W - 26)
+          p.y = clamp(p.y + (cdy / cdist) * step, petH * 0.55, H - 16)
+          p.walking = step > 0.3
+        }
+        const targetTilt = p.walking ? Math.sin(now * 9 + p.phase) * 0.055 : Math.sin(now * 1.8 + p.phase) * 0.03
+        p.tilt += (targetTilt - p.tilt) * Math.min(1, dt * 8)
+        // 跟随途中若原地发呆，顺手安排下一次思考
+        if (p.state === 'idle' && p.nextThinkAt < now) p.nextThinkAt = now + 0.6
+        if (p.state === 'walk' && p.afterWalk === 'stroll') { p.state = 'idle'; p.stateT = 0; p.nextThinkAt = now + 1.0 }
+        continue
+      }
+    }
+
+    if (p.state === 'idle') {
+      const targetTilt = Math.sin(now * 1.8 + p.phase) * 0.035 + Math.sin(now * 0.6 + p.phase * 2) * 0.02
+      p.tilt += (targetTilt - p.tilt) * Math.min(1, dt * 7)
+      if (now >= p.nextThinkAt) chooseNext(p, now)
+      continue
+    }
+
+    if (p.state === 'greet') {
+      const ic = p.targetIconId ? iconById.get(p.targetIconId) : null
+      if (ic) faceTo(p, ic.x + ic.w * 0.5)
+      const targetTilt = Math.sin(now * 2.4 + p.phase) * 0.05 - 0.05
+      p.tilt += (targetTilt - p.tilt) * Math.min(1, dt * 7)
+      if (p.stateT > 2.4) {
+        p.bubble = null
+        p.targetIconId = null
+        p.state = 'idle'
+        p.stateT = 0
+        p.nextThinkAt = now + 0.5 + rng() * 1.4
+      }
+      continue
+    }
+
+    // state === 'walk'
+    let tx: number
+    let ty: number
+    let speed: number
+    let ic: DesktopIconInfo | null = null
+    if (p.afterWalk === 'stroll') {
+      tx = p.strollX
+      ty = p.strollY
+      speed = 82
+    } else {
+      ic = p.targetIconId ? iconById.get(p.targetIconId) ?? null : null
+      if (!ic) {
+        p.state = 'idle'
+        p.stateT = 0
+        p.nextThinkAt = now + 0.2
+        continue
+      }
+      const a = iconAnchor(ic, p)
+      tx = a.x
+      ty = a.y
+      speed = p.afterWalk === 'bond' ? 120 : 108
+    }
+    const dx = tx - p.x
+    const dy = ty - p.y
+    const d = Math.hypot(dx, dy)
+    if (d <= 4) {
+      p.x = tx
+      p.y = ty
+      p.walking = false
+      if (p.afterWalk === 'greet' && ic) {
+        p.state = 'greet'
+        p.stateT = 0
+        p.joy = 1
+        hop(p, 105)
+        faceTo(p, ic.x + ic.w * 0.5)
+        say(p, `发现「${shortName(ic.name)}」`, undefined, 2.0, 'info')
+        burst(p.x, p.y - petH * 0.8, 'spark', '#FFF0A8', 4, 60)
+        chime(PET_CHIME[p.def.species] ?? [523.25, 659.25, 783.99], 0.03)
+      } else if (p.afterWalk === 'bond' && ic) {
+        p.state = 'bond'
+        p.stateT = 0
+        p.nextThinkAt = now + 3.5 + rng() * 2
+        p.joy = 1
+        hop(p, 95)
+        faceTo(p, ic.x + ic.w * 0.5)
+        say(p, `认住「${shortName(ic.name)}」啦`, '点我打开它', 2.6, 'happy')
+        burst(p.x, p.y - petH * 0.8, 'heart', '#F7A8B0', 4)
+        burst(p.x, p.y - petH * 0.85, 'star', '#F5D97A', 4, 88)
+      } else {
+        p.state = 'idle'
+        p.stateT = 0
+        p.nextThinkAt = now + 0.8 + rng() * 2.2
+      }
+      continue
+    }
+    const step = Math.min(d, speed * dt)
+    p.x = clamp(p.x + (dx / d) * step, 24, W - 24)
+    p.y = clamp(p.y + (dy / d) * step, petH * 0.5, H - 12)
+    if (Math.abs(dx) > 2) p.facing = dx > 0 ? 1 : -1
+    p.walking = true
+    const targetTilt = Math.sin(now * 9.5 + p.phase) * 0.055 * (1 - Math.min(1, p.turnT / 0.22))
+    p.tilt += (targetTilt - p.tilt) * Math.min(1, dt * 10)
+  }
+  separatePets()
+}
+
+/** 软分离：贴得太近的两只沿水平方向轻轻让开，避免叠成一只（拖拽中的不参与） */
+function separatePets(): void {
+  const sepX = petW * 0.88
+  const sepY = petH * 0.5
+  for (let i = 0; i < pets.length; i++) {
+    const a = pets[i]
+    if (a.state === 'drag') continue
+    for (let j = i + 1; j < pets.length; j++) {
+      const b = pets[j]
+      if (b.state === 'drag') continue
+      const dx = b.x - a.x
+      const dy = b.y - a.y
+      if (Math.abs(dx) >= sepX || Math.abs(dy) >= sepY) continue
+      const dir = dx === 0 ? (a.idx < b.idx ? 1 : -1) : dx > 0 ? 1 : -1
+      const overlap = sepX - Math.abs(dx)
+      // 只推还在走动/发呆的那只，站着守图标（greet/bond）的尽量不动
+      const aFixed = a.state === 'greet' || a.state === 'bond'
+      const bFixed = b.state === 'greet' || b.state === 'bond'
+      let aMove = overlap * 0.5
+      let bMove = overlap * 0.5
+      if (aFixed && !bFixed) { aMove = 0; bMove = overlap }
+      else if (bFixed && !aFixed) { bMove = 0; aMove = overlap }
+      a.x = clamp(a.x - dir * aMove, 20, W - 20)
+      b.x = clamp(b.x + dir * bMove, 20, W - 20)
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 2D 叠加层：图标高亮框 / 名称标签 / 气泡 / 粒子 / 提示
+// ---------------------------------------------------------------------------
+
+const FONT = '"Microsoft YaHei UI","Microsoft YaHei","PingFang SC","Noto Sans SC",sans-serif'
+
+function roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+  const rr = Math.min(r, w * 0.5, h * 0.5)
+  g.beginPath()
+  g.moveTo(x + rr, y)
+  g.lineTo(x + w - rr, y)
+  g.quadraticCurveTo(x + w, y, x + w, y + rr)
+  g.lineTo(x + w, y + h - rr)
+  g.quadraticCurveTo(x + w, y + h, x + w - rr, y + h)
+  g.lineTo(x + rr, y + h)
+  g.quadraticCurveTo(x, y + h, x, y + h - rr)
+  g.lineTo(x, y + rr)
+  g.quadraticCurveTo(x, y, x + rr, y)
+  g.closePath()
+}
+
+function drawHeart(g: CanvasRenderingContext2D, x: number, y: number, s: number, color: string, alpha = 1): void {
+  g.save()
+  g.globalAlpha *= alpha
+  g.fillStyle = color
+  g.beginPath()
+  g.moveTo(x, y + s * 0.32)
+  g.bezierCurveTo(x, y, x - s * 0.5, y - s * 0.1, x - s * 0.5, y - s * 0.36)
+  g.bezierCurveTo(x - s * 0.5, y - s * 0.68, x - s * 0.08, y - s * 0.68, x, y - s * 0.36)
+  g.bezierCurveTo(x + s * 0.08, y - s * 0.68, x + s * 0.5, y - s * 0.68, x + s * 0.5, y - s * 0.36)
+  g.bezierCurveTo(x + s * 0.5, y - s * 0.1, x, y, x, y + s * 0.32)
+  g.fill()
+  g.restore()
+}
+
+function drawStar(g: CanvasRenderingContext2D, x: number, y: number, s: number, color: string, alpha = 1, rot = 0): void {
+  g.save()
+  g.globalAlpha *= alpha
+  g.translate(x, y)
+  g.rotate(rot)
+  g.fillStyle = color
+  g.beginPath()
+  for (let i = 0; i < 8; i++) {
+    const a = (Math.PI * 2 * i) / 8
+    const r = i % 2 === 0 ? s * 0.5 : s * 0.17
+    if (i === 0) g.moveTo(Math.cos(a) * r, Math.sin(a) * r)
+    else g.lineTo(Math.cos(a) * r, Math.sin(a) * r)
+  }
+  g.closePath()
+  g.fill()
+  g.restore()
+}
+
+function drawIconMarkers(now: number): void {
+  const t = now
+  // 绑定的图标：柔光绿框 + 爱心徽章
+  for (const p of pets) {
+    if (!p.bondedId) continue
+    const ic = iconById.get(p.bondedId)
+    if (!ic) continue
+    const x = ic.x - 9
+    const y = ic.y - 9
+    const w = ic.w + 18
+    const h = ic.h + 18
+    const pulse = 0.72 + 0.28 * Math.sin(t * 2.4 + p.phase)
+    ctx.save()
+    ctx.shadowColor = 'rgba(122, 190, 118, 0.9)'
+    ctx.shadowBlur = 12
+    ctx.strokeStyle = `rgba(126, 196, 122, ${0.82 + 0.18 * pulse})`
+    ctx.lineWidth = 2.2
+    roundRect(ctx, x, y, w, h, 14)
+    ctx.stroke()
+    ctx.restore()
+    // 角落爱心徽章
+    const bx = ic.x + ic.w + 2
+    const by = ic.y - 2
+    ctx.save()
+    ctx.beginPath()
+    ctx.arc(bx, by, 10, 0, Math.PI * 2)
+    ctx.fillStyle = '#F0707E'
+    ctx.shadowColor = 'rgba(240,112,126,0.55)'
+    ctx.shadowBlur = 8
+    ctx.fill()
+    ctx.restore()
+    drawHeart(ctx, bx, by + 1, 11, '#FFFFFF')
+  }
+
+  // 拖拽悬停目标：橙色高亮 + 标签
+  if (dropTargetId) {
+    const ic = iconById.get(dropTargetId)
+    if (ic) {
+      const x = ic.x - 11
+      const y = ic.y - 11
+      const w = ic.w + 22
+      const h = ic.h + 22
+      ctx.save()
+      ctx.fillStyle = 'rgba(255, 190, 118, 0.18)'
+      roundRect(ctx, x, y, w, h, 16)
+      ctx.fill()
+      ctx.shadowColor = 'rgba(255, 160, 86, 0.95)'
+      ctx.shadowBlur = 14
+      ctx.strokeStyle = '#FF9F58'
+      ctx.lineWidth = 2.6
+      ctx.setLineDash([8, 5])
+      ctx.lineDashOffset = -((t * 26) % 13)
+      roundRect(ctx, x, y, w, h, 16)
+      ctx.stroke()
+      ctx.restore()
+      // 目标标签
+      const label = `松手：选中「${shortName(ic.name, 11)}」`
+      ctx.save()
+      ctx.font = `600 12px ${FONT}`
+      const tw = ctx.measureText(label).width
+      const pw = tw + 18
+      const ph = 24
+      let px = clamp(ic.x + ic.w * 0.5 - pw * 0.5, 6, W - pw - 6)
+      let py = ic.y - 11 - ph - 8
+      if (py < 4) py = ic.y + ic.h + 26
+      ctx.shadowColor = 'rgba(40, 40, 30, 0.22)'
+      ctx.shadowBlur = 8
+      ctx.shadowOffsetY = 2
+      ctx.fillStyle = '#FF9F58'
+      roundRect(ctx, px, py, pw, ph, 12)
+      ctx.fill()
+      ctx.shadowColor = 'transparent'
+      ctx.fillStyle = '#FFFFFF'
+      ctx.textBaseline = 'middle'
+      ctx.textAlign = 'center'
+      ctx.fillText(label, px + pw * 0.5, py + ph * 0.5 + 0.5)
+      ctx.restore()
+    }
+  }
+}
+
+interface DrawBubbleOpts {
+  anchorX: number
+  anchorY: number
+  title: string
+  sub?: string
+  tone: Bubble['tone']
+}
+
+function drawBubble(o: DrawBubbleOpts): void {
+  const titleFont = `600 12px ${FONT}`
+  const subFont = `11px ${FONT}`
+  ctx.save()
+  ctx.font = titleFont
+  const tw = ctx.measureText(o.title).width
+  ctx.font = subFont
+  const sw = o.sub ? ctx.measureText(o.sub).width : 0
+  const w = Math.ceil(Math.max(tw, sw)) + 22
+  const h = 10 + 17 + (o.sub ? 15 : 0) + 8
+  let bx = clamp(o.anchorX - w * 0.5, 6, W - w - 6)
+  let by = o.anchorY - h - 9
+  let below = false
+  if (by < 8) {
+    // 头顶放不下就放到脚边
+    by = o.anchorY + 14
+    below = true
+  }
+  by = clamp(by, 6, H - h - 8)
+
+  // 气泡底板
+  ctx.shadowColor = 'rgba(42, 58, 42, 0.22)'
+  ctx.shadowBlur = 10
+  ctx.shadowOffsetY = 2
+  ctx.fillStyle = 'rgba(255, 252, 243, 0.97)'
+  ctx.strokeStyle = o.tone === 'happy' ? '#F2B27C' : o.tone === 'hint' ? '#8FB98A' : '#B7CFA8'
+  ctx.lineWidth = 1.3
+  roundRect(ctx, bx, by, w, h, 11)
+  ctx.fill()
+  ctx.shadowColor = 'transparent'
+  ctx.stroke()
+
+  // 小尾巴
+  const tailX = clamp(o.anchorX, bx + 14, bx + w - 14)
+  const ty = below ? by : by + h
+  ctx.beginPath()
+  if (below) {
+    ctx.moveTo(tailX - 6, ty + 0.5)
+    ctx.lineTo(tailX, ty - 6.5)
+    ctx.lineTo(tailX + 6, ty + 0.5)
+  } else {
+    ctx.moveTo(tailX - 6, ty - 0.5)
+    ctx.lineTo(tailX, ty + 6.5)
+    ctx.lineTo(tailX + 6, ty - 0.5)
+  }
+  ctx.closePath()
+  ctx.fillStyle = 'rgba(255, 252, 243, 0.97)'
+  ctx.fill()
+  ctx.strokeStyle = o.tone === 'happy' ? '#F2B27C' : o.tone === 'hint' ? '#8FB98A' : '#B7CFA8'
+  ctx.lineWidth = 1.2
+  ctx.stroke()
+
+  // 文本
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'middle'
+  ctx.font = titleFont
+  ctx.fillStyle = o.tone === 'happy' ? '#A9542E' : '#3C4A3A'
+  ctx.fillText(o.title, bx + 11, by + 8 + 8.5)
+  if (o.sub) {
+    ctx.font = subFont
+    ctx.fillStyle = '#6E7F68'
+    ctx.fillText(o.sub, bx + 11, by + 8 + 17 + 4 + 6)
+  }
+  ctx.restore()
+}
+
+function drawFx(): void {
+  for (const f of fx) {
+    const a = clamp(f.life / f.max, 0, 1)
+    if (f.kind === 'heart') drawHeart(ctx, f.x, f.y, f.size * 1.7, f.color, a)
+    else if (f.kind === 'star') drawStar(ctx, f.x, f.y, f.size * 1.6, f.color, a, f.rot)
+    else {
+      ctx.save()
+      ctx.globalAlpha = a
+      ctx.fillStyle = f.color
+      ctx.beginPath()
+      ctx.arc(f.x, f.y, f.size * 0.5, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.restore()
+    }
+  }
+}
+
+function drawHintBar(now: number): void {
+  if (hintHideAt === 0) hintHideAt = now + 11
+  const remain = hintHideAt - now
+  if (remain <= 0) return
+  const alpha = remain < 1.5 ? clamp(remain / 1.5, 0, 1) : 1
+  const text = '拖一只小家伙到桌面图标上 → 认住并选中它 · 单击它打开 · 右键菜单 → ☀ 调模型亮度'
+  ctx.save()
+  ctx.globalAlpha = alpha
+  ctx.font = `12px ${FONT}`
+  const tw = ctx.measureText(text).width
+  const w = Math.min(W - 24, tw + 30)
+  const h = 28
+  const x = (W - w) * 0.5
+  const y = H - 40
+  hintRect = { x, y, w, h }
+  ctx.fillStyle = 'rgba(44, 60, 44, 0.78)'
+  roundRect(ctx, x, y, w, h, 14)
+  ctx.fill()
+  ctx.fillStyle = '#F4FAEC'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(text, W * 0.5, y + h * 0.5 + 0.5, w - 20)
+  ctx.restore()
+}
+
+/** 模型亮度调试面板：底部居中的滑块卡片（拖动 / 滚轮 ±5% / 双击恢复 100% / 点空白处收起） */
+function drawBrightPanel(): void {
+  if (!brightPanelOpen) return
+  const w = 392
+  const h = 100
+  const x = Math.round((W - w) * 0.5)
+  const y = Math.round(H - 56 - h)
+  brightCard = { x, y, w, h }
+  ctx.save()
+  // 卡片底
+  ctx.shadowColor = 'rgba(28, 42, 34, 0.30)'
+  ctx.shadowBlur = 20
+  ctx.shadowOffsetY = 6
+  ctx.fillStyle = 'rgba(252, 254, 246, 0.97)'
+  roundRect(ctx, x, y, w, h, 18)
+  ctx.fill()
+  ctx.shadowColor = 'transparent'
+  ctx.shadowBlur = 0
+  ctx.shadowOffsetY = 0
+  ctx.strokeStyle = 'rgba(126, 158, 126, 0.45)'
+  ctx.lineWidth = 1
+  roundRect(ctx, x + 0.5, y + 0.5, w - 1, h - 1, 18)
+  ctx.stroke()
+
+  // 标题 + 数值
+  ctx.textBaseline = 'middle'
+  ctx.textAlign = 'left'
+  ctx.fillStyle = '#2E4433'
+  ctx.font = `600 13px ${FONT}`
+  ctx.fillText('☀ 模型亮度', x + 22, y + 25)
+  const pct = Math.round(brightness * 100)
+  ctx.textAlign = 'right'
+  ctx.fillStyle = pct > 100 ? '#C98A2E' : pct < 100 ? '#5F7F86' : '#4C7A55'
+  ctx.font = `700 14px ${FONT}`
+  ctx.fillText(`${pct}%`, x + w - 22, y + 25)
+
+  // 滑轨：左暗右亮渐变
+  const tx = x + 30
+  const tw = w - 60
+  const ty = y + 56
+  brightTrack = { x: tx, w: tw, y: ty }
+  const grad = ctx.createLinearGradient(tx, 0, tx + tw, 0)
+  grad.addColorStop(0, '#B9C4B6')
+  grad.addColorStop(0.38, '#8FB98C')
+  grad.addColorStop(0.65, '#E9D07E')
+  grad.addColorStop(1, '#F3A95E')
+  ctx.strokeStyle = 'rgba(196, 208, 190, 0.9)'
+  ctx.lineWidth = 8
+  ctx.lineCap = 'round'
+  ctx.beginPath()
+  ctx.moveTo(tx, ty)
+  ctx.lineTo(tx + tw, ty)
+  ctx.stroke()
+  const kx = tx + tw * brightnessToFrac(brightness)
+  ctx.strokeStyle = grad
+  ctx.beginPath()
+  ctx.moveTo(tx, ty)
+  ctx.lineTo(Math.max(tx + 0.5, kx), ty)
+  ctx.stroke()
+  // 100% 刻度
+  const x100 = tx + tw * brightnessToFrac(1)
+  ctx.fillStyle = 'rgba(52, 78, 56, 0.42)'
+  ctx.fillRect(Math.round(x100) - 1, ty - 10, 2, 20)
+  // 滑块圆钮
+  ctx.shadowColor = 'rgba(30, 46, 32, 0.30)'
+  ctx.shadowBlur = 6
+  ctx.shadowOffsetY = 2
+  ctx.beginPath()
+  ctx.arc(kx, ty, 11, 0, Math.PI * 2)
+  ctx.fillStyle = '#FFFFFF'
+  ctx.fill()
+  ctx.shadowColor = 'transparent'
+  ctx.shadowBlur = 0
+  ctx.shadowOffsetY = 0
+  ctx.lineWidth = 2.5
+  ctx.strokeStyle = '#3E5C44'
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.arc(kx, ty, 4, 0, Math.PI * 2)
+  ctx.fillStyle = '#5F8F62'
+  ctx.fill()
+
+  // 底部提示
+  ctx.font = `11px ${FONT}`
+  ctx.fillStyle = '#7F9382'
+  ctx.textAlign = 'center'
+  ctx.fillText('拖动调亮 / 调暗 · 滚轮 ±5% · 双击恢复 100% · 点空白处收起', x + w * 0.5, y + h - 15)
+  ctx.restore()
+}
+
+function drawOverlay(now: number): void {
+  ctx.clearRect(0, 0, W, H)
+  drawIconMarkers(now)
+  drawFx()
+
+  for (const p of pets) {
+    const lift = p.lift + (p.walking ? Math.abs(Math.sin(now * 10 + p.phase)) * 3.2 : 0)
+    const headY = p.y - petH - lift
+
+    // WebGL 不可用时的降级：用物种代表色的圆团代替手办，保证互动仍可进行
+    if (!renderer3d) {
+      const cy = p.y - lift - petH * 0.5
+      ctx.save()
+      ctx.fillStyle = p.def.accent
+      ctx.beginPath()
+      ctx.ellipse(p.x, cy, petW * 0.46, petH * 0.48, p.tilt, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.fillStyle = '#FFFFFF'
+      const dx = p.facing * petW * 0.12
+      ctx.beginPath()
+      ctx.arc(p.x - petW * 0.14 + dx, cy - petH * 0.08, petH * 0.07, 0, Math.PI * 2)
+      ctx.arc(p.x + petW * 0.14 + dx, cy - petH * 0.08, petH * 0.07, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.fillStyle = '#33402F'
+      ctx.beginPath()
+      ctx.arc(p.x - petW * 0.14 + dx, cy - petH * 0.08, petH * 0.032, 0, Math.PI * 2)
+      ctx.arc(p.x + petW * 0.14 + dx, cy - petH * 0.08, petH * 0.032, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.restore()
+    }
+
+    if (hoverPet === p && !dragPet) {
+      // 悬停提示优先
+      const bonded = p.bondedId ? iconById.get(p.bondedId) : null
+      if (bonded) {
+        drawBubble({ anchorX: p.x, anchorY: headY, title: p.def.name, sub: `点我打开「${shortName(bonded.name, 10)}」`, tone: 'hint' })
+      } else if (p.state === 'greet' && p.targetIconId) {
+        const ic = iconById.get(p.targetIconId)
+        drawBubble({ anchorX: p.x, anchorY: headY, title: p.def.name, sub: `点我认住「${shortName(ic?.name ?? '图标', 10)}」`, tone: 'hint' })
+      } else {
+        drawBubble({ anchorX: p.x, anchorY: headY, title: p.def.name, sub: '拖我到图标上 · 点我打招呼', tone: 'hint' })
+      }
+      continue
+    }
+    const b = p.bubble
+    if (b && now < b.until) {
+      drawBubble({ anchorX: p.x, anchorY: headY, title: b.title, sub: b.sub, tone: b.tone })
+    }
+  }
+  drawHintBar(now)
+  drawBrightPanel()
+}
+
+// ---------------------------------------------------------------------------
+// 主循环
+// ---------------------------------------------------------------------------
+
+let renderer3d: DesktopPet3D | null = null
+let lastFrame = 0
+let animPaused = false
+
+api.onPetCommand('pet:pause-anim', (detail) => {
+  animPaused = !!detail
+})
+
+// 主进程右键菜单「打开亮度滑块」→ 展开面板
+api.onPetCommand('pet:brightness-panel', () => {
+  brightPanelOpen = true
+  hintHideAt = Math.max(hintHideAt, nowSec() + 6)
+})
+
+// 其它窗口（或右键菜单 / 托盘）改了亮度 → 实时同步过来
+api.onModelBrightness((v) => {
+  if (typeof v === 'number' && Number.isFinite(v) && Math.abs(v - brightness) > 0.0001) applyBrightness(v, false)
+})
+
+function buildDraws(now: number): DeskPetDraw[] {
+  const out: DeskPetDraw[] = []
+  for (const p of pets) {
+    const lift = p.lift + (p.walking ? Math.abs(Math.sin(now * 10 + p.phase)) * 3.2 : 0)
+    out.push({
+      id: p.def.id,
+      species: p.def.species,
+      x: p.x,
+      y: p.y,
+      lift,
+      modelH: petH,
+      facing: p.facing,
+      tilt: p.tilt,
+      breath: 1 + Math.sin(now * 2.1 + p.phase) * 0.018 + (p.state === 'drag' ? 0.02 : 0),
+      phase: p.phase,
+      dragging: p.state === 'drag'
+    })
+  }
+  return out
+}
+
+function frame(nowMs: number): void {
+  const dt = Math.min(0.05, Math.max(0, (nowMs - lastFrame) / 1000))
+  lastFrame = nowMs
+  const now = nowMs / 1000
+
+  updatePets(dt, now)
+  updateFx(dt)
+  if (animPaused) {
+    // 暂停时保持画面：只重绘不推进
+    if (renderer3d) {
+      try { renderer3d.render(buildDraws(now)) } catch (err) { errs.push('render3d: ' + String(err)) }
+    }
+    drawOverlay(now)
+    requestAnimationFrame(frame)
+    return
+  }
+
+  if (renderer3d) {
+    try { renderer3d.render(buildDraws(now)) } catch (err) { errs.push('render3d: ' + String(err)) }
+  }
+  drawOverlay(now)
+  requestAnimationFrame(frame)
+}
+
+function onResize(): void {
+  const nw = Math.max(320, window.innerWidth || screenW)
+  const nh = Math.max(240, window.innerHeight || screenH)
+  if (nw === W && nh === H) return
+  W = nw
+  H = nh
+  setupCanvas()
+  renderer3d?.resize(W, H)
+  for (const p of pets) {
+    p.x = clamp(p.x, 20, W - 20)
+    p.y = clamp(p.y, petH * 0.5, H - 12)
+  }
+  if (icons.length) {
+    void api.refreshDesktopIcons().then((p) => { if (p) applyPayload(p as DesktopIconsPayload) }).catch(() => {})
+  }
+}
+
+window.addEventListener('resize', onResize)
+api.onDesktopLayout(() => { window.setTimeout(onResize, 60) })
+api.onDesktopIcons((raw) => {
+  const p = raw as DesktopIconsPayload | null
+  if (p) applyPayload(p)
+})
+
+async function boot(): Promise<void> {
+  try {
+    renderer3d = new DesktopPet3D('dpet-gl-canvas', W, H)
+    renderer3d.setBrightness(brightness)
+  } catch (err) {
+    errs.push('init3d: ' + String(err))
+    renderer3d = null
+  }
+  // 启动时把本机保存的亮度同步给主进程，再广播给花园 / 单宠小窗
+  api.setModelBrightness(brightness)
+  initPets()
+  try {
+    const p = (await api.getDesktopIcons()) as DesktopIconsPayload | null
+    if (p) applyPayload(p)
+  } catch { /* 主进程尚未就绪时等待推送 */ }
+  lastFrame = performance.now()
+  requestAnimationFrame(frame)
+  // 诊断接口：便于自动化检查图标识别 / 宠物状态
+  // 调试接口：直接设置模型亮度（0.55 ~ 1.9）/ 打开或收起亮度滑块面板
+  ;(window as unknown as { __dpetSetBrightness?: (v: number) => void }).__dpetSetBrightness = (v: number) => applyBrightness(v)
+  ;(window as unknown as { __dpetBrightPanel?: (open: boolean) => void }).__dpetBrightPanel = (open: boolean) => {
+    brightPanelOpen = !!open
+    if (brightPanelOpen) hintHideAt = Math.max(hintHideAt, nowSec() + 6)
+  }
+  ;(window as unknown as { __dpetDebug?: () => unknown }).__dpetDebug = () => ({
+    icons: icons.length,
+    source: payloadSource,
+    iconSize,
+    screen: { w: W, h: H },
+    brightness: renderer3d ? renderer3d.getBrightness() : brightness,
+    brightPanelOpen,
+    pets: pets.map((p) => ({
+      id: p.def.id,
+      x: Math.round(p.x),
+      y: Math.round(p.y),
+      state: p.state,
+      bonded: p.bondedId,
+      target: p.targetIconId,
+      bubble: p.bubble?.title ?? null
+    }))
+  })
+}
+
+void boot()

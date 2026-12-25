@@ -150,6 +150,42 @@ export interface AudioLinkState {
 /** 宠物情绪状态（状态机） */
 export type PetMood = 'happy' | 'shy' | 'curious' | 'sleepy' | 'focused' | 'idle'
 
+/** 桌面图标类型：文件夹 / 程序与快捷方式 / 普通文件 / 系统壳对象（如回收站） */
+export type DesktopIconKind = 'folder' | 'app' | 'file' | 'system'
+
+/** 一枚桌面图标在桌宠覆盖窗坐标系（DIP，相对主屏工作区左上角）里的位置与尺寸 */
+export interface DesktopIconInfo {
+  /** 稳定标识（路径或壳对象名的短哈希） */
+  id: string
+  /** 展示名（快捷方式去掉 .lnk/.url 后缀） */
+  name: string
+  /** 原始文件名（用于与壳布局表比对） */
+  rawName: string
+  /** 绝对磁盘路径，或 shell: 协议路径 */
+  path: string
+  kind: DesktopIconKind
+  /** 图标字形（不含文字标签）的矩形 */
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+/** 主进程推送给桌宠覆盖窗的桌面图标布局快照 */
+export interface DesktopIconsPayload {
+  icons: DesktopIconInfo[]
+  /** 图标字形边长（DIP） */
+  iconSize: number
+  /** 网格单元宽高（DIP） */
+  cellW: number
+  cellH: number
+  /** 覆盖窗所在工作区（DIP） */
+  screen: { x: number; y: number; width: number; height: number }
+  /** 位置来源：registry=读取资源管理器图标布局表；grid=按网格推算 */
+  source: 'registry' | 'grid' | 'none'
+  updatedAt: number
+}
+
 /** 宠物配置（pets/PetConfig.json 的结构） */
 export interface PetConfig {
   version: string
@@ -209,6 +245,19 @@ export const IPC = {
   PET_SKIN: 'pet:skin',  PET_FEED: 'pet:feed',
   PET_PAUSE_ANIM: 'pet:pause-anim',
   PET_STATE: 'pet:state',
+  /** 模型亮度：渲染进程上报/修改 → 主进程保存并广播给所有宠物窗口 */
+  PET_SET_BRIGHTNESS: 'pet:set-brightness',
+  PET_GET_BRIGHTNESS: 'pet:get-brightness',
+  PET_BRIGHTNESS: 'pet:brightness',
+  PET_BRIGHTNESS_PANEL: 'pet:brightness-panel',
+
+  // 桌面图标互动（桌面漫游模式）
+  PET_DESKTOP_TOGGLE: 'pet:desktop-toggle',
+  DESKTOP_HIT_TEST: 'desktop:hit-test',
+  DESKTOP_ICONS_UPDATE: 'desktop:icons-update',
+  DESKTOP_GET_ICONS: 'desktop:get-icons',
+  DESKTOP_REFRESH_ICONS: 'desktop:refresh-icons',
+  DESKTOP_OPEN_ITEM: 'desktop:open-item',
 
   // 应用
   APP_MINIMIZE: 'app:minimize',
@@ -217,7 +266,9 @@ export const IPC = {
   APP_GET_PATHS: 'app:get-paths',
 
   // 音频文件流协议名（自定义 scheme）
-  MEDIA_PROTOCOL: 'plantmusic'
+  MEDIA_PROTOCOL: 'plantmusic',
+  // 3D 宠物 GLB 模型协议名（自定义 scheme）
+  MODEL_PROTOCOL: 'petmodel'
 } as const
 
 /** 乐器分类的中文展示名，UI 与搜索共用 */

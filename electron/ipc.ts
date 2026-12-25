@@ -30,6 +30,14 @@ import {
   getSoloWindows,
   type SoloSpec
 } from './petWindow'
+import {
+  registerDesktopPetIpc,
+  getDesktopPetWindow,
+  isDesktopMode,
+  refreshAndPushIcons,
+  setAllPetsHidden,
+  setDesktopMode
+} from './desktopPetWindow'
 
 /** 安全获取宠物窗口（可能尚未创建） */
 function getPetWindowSafe() {
@@ -68,6 +76,7 @@ export function registerIpc(deps: IpcDeps): void {
     getSkin: () => currentSkin,
     isPaused: () => animPaused
   })
+  registerDesktopPetIpc()
 
   // —— 宠物右键菜单 / 换肤 / 切换 / 喂水 / 单独拿出来养 / 迷你面板 ——
   const sendToPet = (channel: string, detail?: unknown) => {
@@ -82,12 +91,68 @@ export function registerIpc(deps: IpcDeps): void {
     for (const w of getSoloWindows()) {
       if (!w.isDestroyed()) w.webContents.send('pet:pause-anim', animPaused)
     }
+    const dw = getDesktopPetWindow()
+    if (dw && !dw.isDestroyed()) dw.webContents.send('pet:pause-anim', animPaused)
+  }
+
+  // —— 模型亮度（0.55 ~ 1.9，默认 1.0）：任意窗口改动后广播到所有宠物窗口，实时生效 ——
+  let currentBrightness = 1
+  const clampBrightness = (v: unknown): number => {
+    const n = typeof v === 'number' && Number.isFinite(v) ? v : 1
+    return Math.round(Math.min(1.9, Math.max(0.55, n)) * 100) / 100
+  }
+  const applyBrightness = (v: unknown) => {
+    currentBrightness = clampBrightness(v)
+    sendToPet(IPC.PET_BRIGHTNESS, currentBrightness)
+    for (const w of getSoloWindows()) {
+      if (!w.isDestroyed()) w.webContents.send(IPC.PET_BRIGHTNESS, currentBrightness)
+    }
+    const dw = getDesktopPetWindow()
+    if (dw && !dw.isDestroyed()) dw.webContents.send(IPC.PET_BRIGHTNESS, currentBrightness)
+  }
+  ipcMain.on(IPC.PET_SET_BRIGHTNESS, (_e, v: unknown) => applyBrightness(v))
+  ipcMain.handle(IPC.PET_GET_BRIGHTNESS, () => currentBrightness)
+
+  /** 右键菜单里的亮度调节项：调亮/调暗/恢复默认（每次 ±0.1）+ 打开滑块面板 */
+  const brightnessMenuItems = (panelSender?: Electron.WebContents): Electron.MenuItemConstructorOptions[] => {
+    const items: Electron.MenuItemConstructorOptions[] = [
+      { label: `☀ 调亮模型光线（当前 ${Math.round(currentBrightness * 100)}%）`, click: () => applyBrightness(currentBrightness + 0.1) },
+      { label: '🌙 调暗模型光线', click: () => applyBrightness(currentBrightness - 0.1) },
+      { label: '↺ 恢复默认亮度（100%）', click: () => applyBrightness(1) }
+    ]
+    if (panelSender && !panelSender.isDestroyed()) {
+      items.push({ type: 'separator' }, { label: '🎚 打开亮度滑块（桌面漫游）…', click: () => panelSender.send(IPC.PET_BRIGHTNESS_PANEL) })
+    }
+    return items
   }
 
   ipcMain.on(IPC.PET_CONTEXT_MENU, (e, raw: unknown) => {
     const win = BrowserWindow.fromWebContents(e.sender)
     if (!win || win.isDestroyed()) return
-    const payload = (raw && typeof raw === 'object' ? raw : {}) as Partial<SoloSpec> & { solo?: boolean }
+    const payload = (raw && typeof raw === 'object' ? raw : {}) as Partial<SoloSpec> & { solo?: boolean; desktop?: boolean }
+
+    // —— 桌面漫游（图标互动）模式下的右键菜单 ——
+    if (payload.desktop) {
+      const template: Electron.MenuItemConstructorOptions[] = [
+        { label: '🖥 刷新桌面图标', click: () => { void refreshAndPushIcons(true) } },
+        { label: '🌿 切换到草坪花园', click: () => setDesktopMode(false) },
+        { type: 'separator' },
+        { label: '暂停/恢复动画', click: () => setAnimPaused(!animPaused) },
+        ...brightnessMenuItems(win.webContents),
+        { type: 'separator' },
+        { label: '隐藏桌宠', click: () => setAllPetsHidden(true) },
+        {
+          label: '打开主窗口',
+          click: () => {
+            const w = deps.getMainWindow()
+            w?.show()
+            w?.focus()
+          }
+        }
+      ]
+      Menu.buildFromTemplate(template).popup({ window: win })
+      return
+    }
 
     // —— 单宠小窗的右键菜单 ——
     if (payload.solo) {
@@ -95,6 +160,8 @@ export function registerIpc(deps: IpcDeps): void {
         { label: '🏡 放回花园', click: () => win.close() },
         { label: '✨ 打个招呼', click: () => win.webContents.send('pet:switch', 'all') },
         { label: '💧 喂水', click: () => win.webContents.send('pet:feed') },
+        { type: 'separator' },
+        { label: '☀ 模型亮度', submenu: brightnessMenuItems() },
         { type: 'separator' },
         { label: '暂停/恢复动画', click: () => setAnimPaused(!animPaused) }
       ]
@@ -161,6 +228,7 @@ export function registerIpc(deps: IpcDeps): void {
         ]
       },
       { label: '💧 喂水', click: () => sendToPet('pet:feed') },
+      { label: '☀ 模型亮度', submenu: brightnessMenuItems() },
       { type: 'separator' },
       {
         label: '暂停/恢复动画',

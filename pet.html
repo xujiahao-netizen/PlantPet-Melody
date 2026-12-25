@@ -2,14 +2,18 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' petmodel: data: blob: ws: http://localhost:*;" />
     <title>桌面宠物</title>
     <style>
       html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; }
-      canvas { display: block; width: 100%; height: 100%; }
+      canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
+      /* 3D 宠物在底层；2D 画布只画粒子/音符，叠在上层 */
+      #pet-gl-canvas { z-index: 1; }
+      #pet-canvas { z-index: 2; pointer-events: none; }
     </style>
   </head>
   <body>
+    <canvas id="pet-gl-canvas"></canvas>
     <canvas id="pet-canvas"></canvas>
     <script type="module" src="/src/pet.ts"></script>
   </body>
