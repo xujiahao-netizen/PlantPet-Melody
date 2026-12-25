@@ -191,7 +191,7 @@ describe('数值增减可见且与规则声明一致', () => {
     expect(d.after.mood - d.before.mood).toBe(5)
   })
 
-  it('墨兰初始抚摸：反抗，信任 -4、耐心 -10、心情 -5', () => {
+  it('棘棘初始抚摸：反抗，信任 -4、耐心 -10、心情 -5', () => {
     const e = new PetEngine({ now: T0 })
     const d = e.interact('molan', 'pet', T0)
     expect(d.ruleId).toBe('MOLAN-PET-01')

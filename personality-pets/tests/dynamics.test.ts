@@ -67,7 +67,7 @@ describe('长期一致性：重复动作疲劳升级 + 休息恢复 + 跨阈值�
     expect(d.ruleId).toBe('NIANG-PET-04')
   })
 
-  it('墨兰：信任 ≥55 且耐心足时从反抗切到傲娇默许；连续越界把信任拉回 55 以下后，休息恢复连续计数，再次抚摸回到反抗', () => {
+  it('棘棘：信任 ≥55 且耐心足时从反抗切到傲娇默许；连续越界把信任拉回 55 以下后，休息恢复连续计数，再次抚摸回到反抗', () => {
     const e = engineWith('molan', { trust: 55, patience: 80, mood: 50, energy: 72, satiety: 55 })
     const first = e.interact('molan', 'pet', T0)
     expect(first.ruleId).toBe('MOLAN-PET-04')

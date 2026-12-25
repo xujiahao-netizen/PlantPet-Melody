@@ -10,18 +10,40 @@ import { resolve } from 'node:path'
 
 const ROOT = resolve(__dirname, '..')
 
-const EXPECTED: { id: string; name: string; personality: string; model: string }[] = [
-  { id: 'molan', name: '墨兰', personality: 'contrarian', model: 'cactus.glb' },
-  { id: 'kuikui', name: '葵葵', personality: 'devoted', model: 'sunflower.glb' },
-  { id: 'niangao', name: '年糕', personality: 'serene', model: 'clover.glb' },
-  { id: 'natie', name: '拿铁', personality: 'sardonic', model: 'strawberry.glb' },
-  { id: 'xiaojin', name: '小谨', personality: 'cautious', model: 'bean.glb' },
-  { id: 'tengteng', name: '藤藤', personality: 'clingy', model: 'leaf3d.glb' },
-  { id: 'yuanbao', name: '元宝', personality: 'pragmatic', model: 'pine.glb' },
-  { id: 'naonao', name: '闹闹', personality: 'mischievous', model: 'mushroom.glb' }
+const EXPECTED: { id: string; name: string; species: string; personality: string; model: string }[] = [
+  { id: 'molan', name: '棘棘', species: '仙人掌', personality: 'contrarian', model: 'cactus.glb' },
+  { id: 'kuikui', name: '葵葵', species: '向日葵', personality: 'devoted', model: 'sunflower.glb' },
+  { id: 'niangao', name: '四叶', species: '四叶草', personality: 'serene', model: 'clover.glb' },
+  { id: 'natie', name: '莓莓', species: '草莓', personality: 'sardonic', model: 'strawberry.glb' },
+  { id: 'xiaojin', name: '芽芽', species: '豆芽', personality: 'cautious', model: 'bean.glb' },
+  { id: 'tengteng', name: '萝萝', species: '绿萝', personality: 'clingy', model: 'leaf3d.glb' },
+  { id: 'yuanbao', name: '松果', species: '松树', personality: 'pragmatic', model: 'pine.glb' },
+  { id: 'naonao', name: '菇菇', species: '发光蘑菇', personality: 'mischievous', model: 'mushroom.glb' }
 ]
 
 describe('验收 1：八只固定档案、八种性格、八个真实模型全部绑定', () => {
+  it('八只宠物的名字与植物种类按真实模型物种替换，不再沿用占位名', () => {
+    const oldPlaceholders = ['墨兰', '墨色兰花', '白玉多肉', '蓝雪花', '含羞草', '常春藤', '金桔', '蒲公英', '年糕', '拿铁', '小谨', '藤藤', '元宝', '闹闹']
+    const corpus = PET_ORDER.map((id) => `${PETS[id].name} ${PETS[id].plant} ${PETS[id].summary} ${PETS[id].signatureMove}`).join('\n')
+    for (const old of oldPlaceholders) expect(corpus.includes(old), `不应再出现占位名「${old}」`).toBe(false)
+    const nameSpecies: [string, string, string][] = [
+      ['棘棘', '仙人掌', 'cactus'],
+      ['葵葵', '向日葵', 'sunflower'],
+      ['四叶', '四叶草', 'clover'],
+      ['莓莓', '草莓', 'strawberry'],
+      ['芽芽', '豆芽', 'bean'],
+      ['萝萝', '绿萝', 'leaf3d'],
+      ['松果', '松树', 'pine'],
+      ['菇菇', '发光蘑菇', 'mushroom']
+    ]
+    for (const [name, species, key] of nameSpecies) {
+      const p = Object.values(PETS).find((x) => x.name === name)
+      expect(p, `角色 ${name} 应存在`).toBeTruthy()
+      expect(p!.plant).toBe(species)
+      expect(p!.asset.model.toLowerCase()).toContain(key)
+    }
+  })
+
   it('八只宠物身份、性格原型与展示顺序完全固定', () => {
     expect(PET_ORDER).toEqual(EXPECTED.map((e) => e.id))
     expect(PET_IDS.slice().sort()).toEqual(PET_ORDER.slice().sort())
@@ -30,8 +52,10 @@ describe('验收 1：八只固定档案、八种性格、八个真实模型全�
       const p = PETS[e.id as keyof typeof PETS]
       expect(p.id).toBe(e.id)
       expect(p.name).toBe(e.name)
+      expect(p.plant).toBe(e.species)
       expect(p.personality).toBe(e.personality)
       expect(p.asset.model.endsWith(e.model)).toBe(true)
+      expect(p.asset.modelLabel).toContain(e.model)
     }
   })
 

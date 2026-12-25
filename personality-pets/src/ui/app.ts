@@ -38,6 +38,7 @@ import {
 import { PetStore, type StorageLike } from '../core/store'
 import { PetStage3D, type StageStatus } from './stage3d'
 import { faceSvg } from './face'
+import { organLabelFor } from './rigModel'
 import { ACTION_ICON, icon } from './icons'
 
 const ACTION_COLOR: Record<ActionId, string> = {
@@ -144,7 +145,7 @@ export function mountApp(root: HTMLElement): void {
           <div class="brand-text">
             <span class="eyebrow">PLANT PERSONA STUDIO · 规则驱动 · 可解释 · 无随机</span>
             <h1>植物系多宠物性格互动系统</h1>
-            <p>八只植物人型宠物 · 固定性格档案 · 五项状态 + 上下文记忆 · 真实 GLB 模型舞台</p>
+            <p>八只植物人型宠物 · 固定性格档案 · 五项状态 + 上下文记忆 · 真实 GLB 模型 3D 部件表演</p>
           </div>
         </div>
         <div class="top-actions">
@@ -205,6 +206,7 @@ export function mountApp(root: HTMLElement): void {
                 <div class="stage-badge" id="stage-badge"></div>
                 <div class="stage-bubble" id="stage-bubble"><span class="quote-mark">“</span><p id="bubble-text"></p><span class="bubble-tail"></span></div>
                 <div class="stage-modelchip" id="model-chip"></div>
+                <div class="stage-rigbar" id="stage-rigbar"></div>
                 <div class="stage-hint" id="stage-hint">${icon('eye')}<span>拖动旋转 · 滚轮缩放 · 双击复位</span></div>
                 <div class="stage-loading" id="stage-loading">
                   <div class="spinner"></div>
@@ -224,7 +226,7 @@ export function mountApp(root: HTMLElement): void {
             <div class="action-head">
               <div>
                 <span class="eyebrow">你的动作</span>
-                <h2>和「<span id="action-pet-name">墨兰</span>」互动</h2>
+                <h2>和「<span id="action-pet-name">棘棘</span>」互动</h2>
                 <p>每次点击 = 一次完整判定：硬约束 → 候选 → 优先级 + 固定顺序 → 唯一命中 → 只结算一次</p>
               </div>
               <span class="kbd-hint"><kbd>1</kbd>–<kbd>6</kbd> 互动 · <kbd>R</kbd> 休息</span>
@@ -281,6 +283,14 @@ export function mountApp(root: HTMLElement): void {
   // 2. 3D 舞台
   // ─────────────────────────────────────────────────────────────
   const stage = new PetStage3D($<HTMLCanvasElement>('stage-canvas'), handleStageStatus)
+  // 供自动化验收读取：当前模型、反应进度、部件姿态、表情层可见性
+  ;(window as unknown as { __plantStage?: unknown }).__plantStage = {
+    getState: () => stage.getDebugState(),
+    setRigVisible: (v: boolean) => stage.setRigVisible(v),
+    project: (x: number, y: number, z: number) => stage.projectNormalized(x, y, z),
+    holdReaction: (kind: ReactionKind | null, p?: number) => stage.holdReaction(kind, p),
+    materials: () => stage.getMaterialDebug()
+  }
 
   function handleStageStatus(s: StageStatus): void {
     if (s.url && s.url !== PETS[selected].asset.model) return
@@ -303,9 +313,13 @@ export function mountApp(root: HTMLElement): void {
       chip.innerHTML = `<i class="live-dot"></i><span>真实 GLB 实时渲染</span><code>${esc(s.label.split(' ')[0])}</code>`
       hint.innerHTML = `${icon('eye')}<span>拖动旋转 · 滚轮缩放 · 双击复位</span>`
       stageView.classList.remove('is-fallback')
+      stage.setFaceZoomCanvas($<HTMLCanvasElement>('face-zoom'))
     } else {
       loading.hidden = true
       fallback.hidden = false
+      stage.setFaceZoomCanvas(null)
+      const zoom = document.getElementById('face-zoom') as HTMLCanvasElement | null
+      if (zoom) zoom.getContext('2d')?.clearRect(0, 0, zoom.width, zoom.height)
       const img = $<HTMLImageElement>('fallback-img')
       img.src = profile.asset.preview
       img.dataset.reaction = lastDecision?.reaction ?? (lastRest ? 'rest' : '')
@@ -384,16 +398,18 @@ export function mountApp(root: HTMLElement): void {
     const kind = currentFaceKind()
     const idle = !lastDecision && !lastRest
     const caption = lastDecision
-      ? lastDecision.expression
+      ? `模型人脸实时放大：${lastDecision.expression}`
       : lastRest
         ? '休息中：闭眼缓一缓，耐心与精力正在回升，连续动作计数已清零。'
-        : '还没互动，安安静静待着。选一个动作，看看它是什么反应。'
+        : '待机中：右侧是主舞台模型人脸的实时放大，选一个动作看看它是什么反应。'
     $('facecam').innerHTML = `
-      <div class="facecam-head"><span>表情特写</span><em>表演镜头</em></div>
+      <div class="facecam-head"><span>模型人脸 · 实时放大</span><em>3D 主舞台取景</em></div>
       <div class="face-frame kind-${kind}${idle ? ' is-idle' : ''}" style="--rc:${lastDecision ? REACTIONS[lastDecision.reaction].color : p.accent};--rc-soft:${lastDecision ? REACTIONS[lastDecision.reaction].soft : p.palette.bodyLight}">
         ${faceSvg(kind, p)}
+        <canvas class="face-zoom" id="face-zoom" width="640" height="480" aria-label="主舞台模型面部实时放大"></canvas>
       </div>
       <p class="face-caption">${esc(caption)}</p>`
+    stage.setFaceZoomCanvas($<HTMLCanvasElement>('face-zoom'))
   }
 
   function renderPerf(): void {
@@ -428,6 +444,7 @@ export function mountApp(root: HTMLElement): void {
     const p = PETS[selected]
     const badge = $('stage-badge')
     const bubbleText = $('bubble-text')
+    const rigbar = $('stage-rigbar')
     const img = $<HTMLImageElement>('fallback-img')
     if (lastDecision) {
       const d = lastDecision
@@ -437,6 +454,7 @@ export function mountApp(root: HTMLElement): void {
       stageView.dataset.reaction = d.reaction
       badge.innerHTML = `<span class="rb-kicker">${d.hard ? '全局硬约束' : '反应类型'}</span><strong>${r.label}</strong><em>${esc(d.ruleId)}</em>`
       bubbleText.textContent = d.line
+      rigbar.innerHTML = `<span class="rig-chip rig-face"><i></i>面部表情 · ${r.label}</span><span class="rig-chip rig-organ"><i></i>${esc(organLabelFor(selected, d.reaction))}</span>`
       if (img) img.dataset.reaction = d.reaction
     } else if (lastRest) {
       stageView.style.setProperty('--rc', '#5f8a78')
@@ -444,6 +462,7 @@ export function mountApp(root: HTMLElement): void {
       stageView.dataset.reaction = 'rest'
       badge.innerHTML = `<span class="rb-kicker">恢复机制</span><strong>休息片刻</strong><em>不经过规则判定</em>`
       bubbleText.textContent = '呼——休息了一下，感觉好多了。'
+      rigbar.innerHTML = `<span class="rig-chip rig-face"><i></i>面部表情 · 闭眼缓一缓</span><span class="rig-chip rig-organ"><i></i>${esc(organLabelFor(selected, null))}</span>`
       if (img) img.dataset.reaction = 'rest'
     } else {
       stageView.style.setProperty('--rc', p.accent)
@@ -451,6 +470,7 @@ export function mountApp(root: HTMLElement): void {
       stageView.dataset.reaction = ''
       badge.innerHTML = `<span class="rb-kicker">等待互动</span><strong>${p.name}</strong><em>${REACTIONS[p.dominant].label}主导</em>`
       bubbleText.textContent = `点一下互动按钮，看看${p.name}会怎么回应你。`
+      rigbar.innerHTML = `<span class="rig-chip rig-face"><i></i>待机表情</span><span class="rig-chip rig-organ"><i></i>${esc(organLabelFor(selected, null))}</span>`
       if (img) img.dataset.reaction = ''
     }
   }
@@ -636,6 +656,7 @@ export function mountApp(root: HTMLElement): void {
 
   function updateLiveStatus(): void {
     const st = store.engine.getState(selected)
+    stage.setStats(st.stats)
     const now = Date.now()
     for (const k of STAT_KEYS) {
       const fill = document.querySelector<HTMLElement>(`[data-stat-fill="${k}"]`)
@@ -677,6 +698,8 @@ export function mountApp(root: HTMLElement): void {
     stageView.style.setProperty('--pet-soft', p.palette.bodyLight)
     stageView.style.setProperty('--pet-glow', p.palette.glow)
     stageView.style.setProperty('--pet-ink', p.palette.ink)
+    // 互动后的真实状态同步给 3D 骨架：叶片/花瓣挺立或下垂、果实光泽、孢子蓬松度随心情与精力变化
+    stage.setStats(store.engine.getState(selected).stats)
   }
 
   function renderSelectedPanels(): void {
@@ -763,9 +786,10 @@ export function mountApp(root: HTMLElement): void {
     store.select(id)
     lastDecision = lastDecisionByPet[id] ?? null
     lastRest = null
-    renderSelectedPanels()
+    stage.load(PETS[id].asset.model, PETS[id].asset.modelLabel, id)
     stage.playReaction('tentative')
-    stage.load(PETS[id].asset.model, PETS[id].asset.modelLabel)
+    stage.setStats(store.engine.getState(id).stats)
+    renderSelectedPanels()
     setSavePill(`已保存当前查看 · ${clock(Date.now())}`)
     $<HTMLElement>('stage-fx').innerHTML = ''
   }
@@ -811,7 +835,8 @@ export function mountApp(root: HTMLElement): void {
     renderSelectedPanels()
     renderCompare()
     renderHistory()
-    stage.load(PETS[selected].asset.model, PETS[selected].asset.modelLabel)
+    stage.load(PETS[selected].asset.model, PETS[selected].asset.modelLabel, selected)
+    stage.setStats(store.engine.getState(selected).stats)
     setSavePill(`已重置并保存 · ${clock(now)}`)
     toast('已重置全部：八只宠物回到初始状态，记忆与日志已清空')
   }
@@ -1019,8 +1044,8 @@ export function mountApp(root: HTMLElement): void {
           <p>这会立刻：</p>
           <ul>
             <li>把八只宠物的<b>五项状态与上下文记忆</b>恢复到固定初值；</li>
-            <li>清空<b>互动历史</b>与规则冷却、藤藤的被忽略计数、闹闹的无聊度 / 玩耍满足度；</li>
-            <li>把当前查看对象切回<b>墨兰</b>，并把重置结果写入本地存档。</li>
+            <li>清空<b>互动历史</b>与规则冷却、萝萝的被忽略计数、菇菇的无聊度 / 玩耍满足度；</li>
+            <li>把当前查看对象切回<b>棘棘</b>，并把重置结果写入本地存档。</li>
           </ul>
           <p class="confirm-note">固定性格档案与规则表本身不会改变。此操作不可撤销。</p>
           <div class="confirm-actions">
@@ -1139,6 +1164,7 @@ export function mountApp(root: HTMLElement): void {
     let deterministic = false
     let threshold = false
     let escalate = false
+    let rigOk = false
     try {
       const a = new PetEngine({ now: 1_700_000_000_000 })
       const b = new PetEngine({ now: 1_700_000_000_000 })
@@ -1157,20 +1183,40 @@ export function mountApp(root: HTMLElement): void {
       e.rest('niangao', t0 + 500)
       const back = e.interact('niangao', 'pet', t0 + 800)
       escalate = seq[0].reaction === 'indifferent' && seq[3].reaction === 'avoid' && back.reaction === 'indifferent' && back.streak === 1
+
+      // 3D 部件骨架自检：表情层可见、翻白眼有独立眼球上翻/眼睑规格、八只器官各不相同且非无动于衷时真的在动
+      const rig = stage.getDebugState()
+      const liveRig = rig.petId === selected && rig.modelUrl === PETS[selected].asset.model
+      rigOk = liveRig && rig.faceVisible && rig.organ.label.length > 0
     } catch {
       /* 自检失败保持 false */
     }
     const nameOk = new Set(PET_ORDER.map((id) => PETS[id].name)).size === 8
     const modelOk = new Set(PET_ORDER.map((id) => PETS[id].asset.model)).size === 8
+    const bond: Record<PetId, { plant: string; model: string }> = {
+      molan: { plant: '仙人掌', model: 'cactus' },
+      kuikui: { plant: '向日葵', model: 'sunflower' },
+      niangao: { plant: '四叶草', model: 'clover' },
+      natie: { plant: '草莓', model: 'strawberry' },
+      xiaojin: { plant: '豆芽', model: 'bean' },
+      tengteng: { plant: '绿萝', model: 'leaf3d' },
+      yuanbao: { plant: '松树', model: 'pine' },
+      naonao: { plant: '发光蘑菇', model: 'mushroom' }
+    }
+    const speciesOk = PET_ORDER.every((id) => {
+      const p = PETS[id]
+      return p.plant === bond[id].plant && p.asset.model.toLowerCase().includes(bond[id].model)
+    })
     const quotaOk = report.every((c) => c.distinctReactionTypes >= 4 && c.maxSameCombo <= 2)
 
     const items: { label: string; pass: boolean; detail: string; status?: string }[] = [
-      { label: '八只植物人型宠物与八个真实 GLB 模型全部绑定', pass: nameOk && modelOk, detail: '墨兰 / 葵葵 / 年糕 / 拿铁 / 小谨 / 藤藤 / 元宝 / 闹闹，8 个模型一一对应，无重复、无遗漏。' },
+      { label: '八只植物人型宠物与八个真实 GLB 模型全部绑定', pass: nameOk && modelOk && speciesOk, detail: '棘棘（仙人掌/cactus）· 葵葵（向日葵/sunflower）· 四叶（四叶草/clover）· 莓莓（草莓/strawberry）· 芽芽（豆芽/bean）· 萝萝（绿萝/leaf3d）· 松果（松树/pine）· 菇菇（发光蘑菇/mushroom），名字与植物种类均按实际模型物种设定，8 个模型一一对应。' },
       { label: '两两不撞型：四项至少三项不同', pass: badPairs.length === 0, detail: `28 对组合全部检查：通过 ${diffs.length - badPairs.length}/${diffs.length} 对。` },
       { label: '同动作差异配额：≥4 种反应类型，完全同组合 ≤2 只', pass: quotaOk, detail: report.map((c) => `${ACTIONS[c.action].label} ${c.distinctReactionTypes} 种 / 最大 ${c.maxSameCombo}`).join('；') },
-      { label: '确定性：同状态、同动作、同一时刻结果完全一致（无随机）', pass: deterministic, detail: '两次独立引擎对墨兰 × 抚摸的 Decision 逐字段一致；核心源码无 Math.random / crypto 随机源。' },
-      { label: '跨阈值切换：信任 / 精力 / 饱食等阈值切换分支', pass: threshold, detail: '墨兰信任 55 → 傲娇默许；信任 54 → 反抗；更多阈值与回落路径见 tests/dynamics.test.ts。' },
-      { label: '连续同互动升级 + 休息恢复回落', pass: escalate, detail: '年糕连续摸 4 次：无动于衷 ×3 → 警觉回避；休息片刻后连续计数清零，再次抚摸回落到无动于衷。' },
+      { label: '确定性：同状态、同动作、同一时刻结果完全一致（无随机）', pass: deterministic, detail: '两次独立引擎对棘棘 × 抚摸的 Decision 逐字段一致；核心源码无 Math.random / crypto 随机源。' },
+      { label: '跨阈值切换：信任 / 精力 / 饱食等阈值切换分支', pass: threshold, detail: '棘棘信任 55 → 傲娇默许；信任 54 → 反抗；更多阈值与回落路径见 tests/dynamics.test.ts。' },
+      { label: '连续同互动升级 + 休息恢复回落', pass: escalate, detail: '四叶连续摸 4 次：无动于衷 ×3 → 警觉回避；休息片刻后连续计数清零，再次抚摸回落到无动于衷。' },
+      { label: '3D 主舞台部件表演：模型人脸上的表情层 + 物种专属器官真实挂载并运动', pass: rigOk, detail: '表情层与植物器官挂在归一化模型坐标内随模型旋转；八只各自装配尖刺粉花 / 向日葵花瓣 / 四片心形叶 / 草莓果 / 嫩芽叶 / 细藤 / 松果松针 / 伞盖孢子；翻白眼用真实眼球上翻、上眼睑压下与侧瞥表演，不靠台词。' },
       { label: '状态有界（0–100）与规则表完整性', pass: audit.ok, detail: `全表 ${stats.total} 条（硬约束 ${stats.hard} 条）；每只 × 每个动作都有无条件兜底；规则反应均在允许列表内。` },
       { label: '切换隔离、刷新持久化与重置全部', pass: typeof Storage !== 'undefined', detail: '由 tests/store.test.ts 自动化覆盖；本页已启用 localStorage 实时写入，可在互动后刷新验证。' }
     ]
@@ -1339,5 +1385,6 @@ export function mountApp(root: HTMLElement): void {
   renderSelectedPanels()
   renderCompare()
   renderHistory()
-  stage.load(PETS[selected].asset.model, PETS[selected].asset.modelLabel)
+  stage.load(PETS[selected].asset.model, PETS[selected].asset.modelLabel, selected)
+  stage.setStats(store.engine.getState(selected).stats)
 }

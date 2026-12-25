@@ -1,4 +1,4 @@
-/** 藤藤 · 常春藤人型 · 黏人依赖型（dominant: 焦虑讨好 anxious；次要：亲近顺从 closeComply、警觉回避 avoid、疲惫顺从 tiredComply） */
+/** 萝萝 · 绿萝人型 · 黏人依赖型（dominant: 焦虑讨好 anxious；次要：亲近顺从 closeComply、警觉回避 avoid、疲惫顺从 tiredComply） */
 import type { Rule } from '../types'
 import { mk } from './shared'
 

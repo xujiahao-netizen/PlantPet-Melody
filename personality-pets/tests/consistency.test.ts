@@ -18,7 +18,7 @@ function molanEngine(statsOverride: Partial<Record<string, number>> = {}): PetEn
 }
 
 describe('规则冷却（cooldown）：命中后暂时剔除、到期恢复可命中', () => {
-  it('墨兰在信任 60 / 耐心 62 下抚摸：首次命中 MOLAN-PET-04（傲娇默许），冷却期内被剔除并回退到兜底，冷却结束后再次命中', () => {
+  it('棘棘在信任 60 / 耐心 62 下抚摸：首次命中 MOLAN-PET-04（傲娇默许），冷却期内被剔除并回退到兜底，冷却结束后再次命中', () => {
     const e = molanEngine()
     const d1 = e.interact('molan', 'pet', T0)
     expect(d1.ruleId).toBe('MOLAN-PET-04')

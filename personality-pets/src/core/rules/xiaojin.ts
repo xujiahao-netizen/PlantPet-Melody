@@ -1,4 +1,4 @@
-/** 小谨 · 含羞草人型（绑定小豆芽模型）· 谨慎敏感型（dominant: 警觉回避 avoid；次要：试探靠近 tentative、顺从 comply、无动于衷 indifferent） */
+/** 芽芽 · 豆芽人型 · 谨慎敏感型（dominant: 警觉回避 avoid；次要：试探靠近 tentative、顺从 comply、无动于衷 indifferent） */
 import type { Rule } from '../types'
 import { mk } from './shared'
 

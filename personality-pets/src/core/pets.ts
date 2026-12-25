@@ -1,33 +1,34 @@
 /**
  * 八只植物系人型宠物的固定档案（identity + 性格 + 状态初值 + 真实模型绑定）
  *
- * 八只角色名与性格原型严格按最终版基线固定，性格参数与偏好终身不变；
- * 每只同时绑定主工程提供的 8 个真实 3D 模型之一（public/models/*.glb），
- * 不重新生成、不替换、不丢弃任何一个模型：
- *   墨兰 → cactus.glb（顶花与尖刺，作墨兰花与墨绿尖刺造型）
- *   葵葵 → sunflower.glb（向日葵花盘与脸侧花瓣）
- *   年糕 → clover.glb（四叶草，作白玉多肉的四瓣叶盘）
- *   拿铁 → strawberry.glb（脸侧小白花与果形发饰，作蓝雪花）
- *   小谨 → bean.glb（两片会合拢的嫩芽叶，作含羞草）
- *   藤藤 → leaf3d.glb（心形叶与藤蔓，作常春藤）
- *   元宝 → pine.glb（松果与松针，作金桔果与枝叶）
- *   闹闹 → mushroom.glb（伞盖与发光孢子，作蒲公英绒球与飞絮）
+ * 角色名与植物种类按八个真实 GLB 模型的实际物种设定（逐一对应，不重复、不遗漏）：
+ *   棘棘 → cactus.glb（青绿短发、头顶仙人掌球与尖刺、脸侧粉花，作仙人掌人型）
+ *   葵葵 → sunflower.glb（金发、头顶向日葵花盘与金色花瓣，作向日葵人型）
+ *   四叶 → clover.glb（绿发、头顶嫩芽、发间四叶草，作四叶草人型）
+ *   莓莓 → strawberry.glb（粉发、草莓发饰与草莓裙，作草莓人型）
+ *   芽芽 → bean.glb（黄绿短发、头顶两片会合拢的嫩芽叶，作豆芽人型）
+ *   萝萝 → leaf3d.glb（绿白发、心形叶饰与嫩枝，作绿萝人型）
+ *   松果 → pine.glb（墨绿发、头顶松针与松果，作松树人型）
+ *   菇菇 → mushroom.glb（白发、红底白斑蘑菇伞盖，作发光蘑菇人型）
+ *
+ * 每只宠物的固定性格档案终身不变，只有五项状态与记忆随互动变化。
  */
 import type { PetId, PetProfile, Stats } from './types'
 
 export const PETS: Record<PetId, PetProfile> = {
   // ─────────────────────────────────────────────────────────────
+  // 1. 棘棘 · 仙人掌 · 逆反傲娇
   molan: {
     id: 'molan',
-    name: '墨兰',
-    plant: '墨色兰花',
+    name: '棘棘',
+    plant: '仙人掌',
     archetype: '逆反傲娇型',
     personality: 'contrarian',
-    personalityTitle: '逆反傲娇 · 吃软不吃硬',
-    summary: '自主性高，信任建立慢，吃软不吃硬，反感被命令。低信任时被摸、被使唤或连续越界会立刻反抗；信任越过阈值且耐心充足后，只转为「傲娇默许」——尖刺收起、叶尖轻扫你手背、花瓣微张，口头绝不承认。',
+    personalityTitle: '逆反傲娇 · 带刺但吃软不吃硬',
+    summary: '自主性高，信任建立慢，吃软不吃硬，反感被命令。低信任时被摸、被使唤或连续越界会立刻竖起尖刺反抗；信任越过阈值且耐心充足后，只转为「傲娇默许」——尖刺服帖收下、刺尖轻扫你手背、头顶粉花微张，口头绝不承认。',
     dominant: 'resist',
     allowedReactions: ['resist', 'tsundere', 'indifferent'],
-    signatureMove: '浑身墨绿尖刺骤然后压绷紧，侧身抬臂挡开你的手，根状步足后撤半步，扭头甩袖离场；傲娇默许时只让墨兰花苞微张、叶尖轻扫你手背再迅速收回。',
+    signatureMove: '浑身仙人掌尖刺与刺座骤然后压绷紧，侧身抬臂挡开你的手，后退半步，扭头甩袖；傲娇默许时只让头顶粉花微张、软下来的刺尖轻扫你手背再迅速收回。',
     primaryTrigger: { id: 'low-trust-or-command', label: '信任不足（<55）或命令 / 越界式互动' },
     keyStat: { stat: 'trust', label: '信任', why: '信任 <55 时默认反抗；信任≥55 且耐心≥60 才进入傲娇默许。' },
     memoryFocus: '连续抚摸 / 逼近次数（≥2~3 次升级）与耐心阈值（<30 离开、<26 不吃零食）；喂零食属于「软」的示好，会收下。',
@@ -38,17 +39,18 @@ export const PETS: Record<PetId, PetProfile> = {
     likes: ['snack'],
     dislikes: ['pet', 'call', 'play'],
     look: { hair: '#57ab95', hairShade: '#2f6b5d', dress: '#b9e8d6', dressShade: '#3f8676', ribbon: '#f3b0a6', skin: '#fff1e4' },
-    asset: { model: '/models/cactus.glb', modelLabel: 'cactus.glb · 仙人掌宝宝', preview: '/assets/pets/cactus.png', previewSource: 'preview/cactus_new_preview.png', motif: '墨绿尖刺与顶生兰花苞' },
+    asset: { model: '/models/cactus.glb', modelLabel: 'cactus.glb · 仙人掌宝宝', preview: '/assets/pets/cactus.png', previewSource: 'preview/cactus_new_preview.png', motif: '仙人掌尖刺、刺座与顶生粉花' },
     growth: [
-      '默认（信任<55）：抚摸 / 呼唤 / 握手 / 梳理 / 逗玩 → 抬臂挡开、后撤（反抗 resist）。',
+      '默认（信任<55）：抚摸 / 呼唤 / 握手 / 梳理 / 逗玩 → 尖刺绷紧、抬臂挡开、后退（反抗 resist）。',
       '喂零食（吃软不吃硬）：默认别过脸却收下（傲娇默许 tsundere）；太饱或连续 ≥3 次 → 抱臂拒绝（无动于衷）。',
-      '信任 ≥55、耐心 ≥60 且未连续越界：抚摸 / 呼唤 / 握手 / 梳理转为尖刺收起、叶尖轻扫（傲娇默许 tsundere）。',
-      '信任≥64 时梳理升级为递出肉臂的格外默许；连续 ≥3 次或耐心 <30 又回到反抗 / 冷处理。',
+      '信任 ≥55、耐心 ≥60 且未连续越界：抚摸 / 呼唤 / 握手 / 梳理转为尖刺服帖、刺尖轻扫（傲娇默许 tsundere）。',
+      '信任≥64 时梳理升级为递出手臂的格外默许；连续 ≥3 次或耐心 <30 又回到反抗 / 冷处理。',
       '休息片刻或时间流逝耐心回到 60 以上后，可重新进入默许分支；信任回落到 55 以下则退回反抗分支。'
     ]
   },
 
   // ─────────────────────────────────────────────────────────────
+  // 2. 葵葵 · 向日葵 · 热情顺从
   kuikui: {
     id: 'kuikui',
     name: '葵葵',
@@ -59,7 +61,7 @@ export const PETS: Record<PetId, PetProfile> = {
     summary: '依恋强、服从性高，渴望关注和回应。被摸、被叫、握手、梳花瓣、逗玩都会主动配合；被冷落后会低头委屈靠近，一旦得到回应就迅速恢复。它从不反抗、翻白眼或冷处理。',
     dominant: 'comply',
     allowedReactions: ['comply', 'closeComply', 'tiredComply', 'tentative', 'fulfilled'],
-    signatureMove: '脸侧花瓣张开，主动靠近，把头偏进你手心，双手摊开，身体轻快地上下点动，花盘随动作轻颤。',
+    signatureMove: '头顶与脸侧的金色花瓣张开，主动靠近，把头偏进你手心，双手摊开，身体轻快地上下点动，向日葵花盘随动作轻颤。',
     primaryTrigger: { id: 'default-comply', label: '常规互动默认主动配合' },
     keyStat: { stat: 'mood', label: '心情', why: '被回应时心情显著上升，被冷落或疲惫时下降，决定它亲近或委屈靠近。' },
     memoryFocus: '上次互动距现在的时间间隔（≥15 秒视为被冷落）；精力低于 20 进入疲惫顺从；连续同动作 4~5 次会轻微吃不消。',
@@ -70,7 +72,7 @@ export const PETS: Record<PetId, PetProfile> = {
     likes: ['pet', 'call', 'shake', 'brush', 'play', 'snack'],
     dislikes: [],
     look: { hair: '#f0c258', hairShade: '#b9832e', dress: '#ffe3a3', dressShade: '#d9a23e', ribbon: '#f1a79c', skin: '#fff1e4' },
-    asset: { model: '/models/sunflower.glb', modelLabel: 'sunflower.glb · 向日葵团子', preview: '/assets/pets/flower.png', previewSource: 'preview/sunflower_preview.png', motif: '向日葵花盘与脸侧花瓣' },
+    asset: { model: '/models/sunflower.glb', modelLabel: 'sunflower.glb · 向日葵团子', preview: '/assets/pets/flower.png', previewSource: 'preview/sunflower_preview.png', motif: '向日葵花盘与金色花瓣' },
     growth: [
       '默认：主动靠近、把脸偏进你手心（顺从 comply）；高信任 + 高心情时转为更黏的亲近顺从。',
       '被冷落 ≥15 秒后再次互动：先低头委屈靠近再温和配合（试探靠近 tentative）。',
@@ -80,17 +82,18 @@ export const PETS: Record<PetId, PetProfile> = {
   },
 
   // ─────────────────────────────────────────────────────────────
+  // 3. 四叶 · 四叶草 · 淡定佛系
   niangao: {
     id: 'niangao',
-    name: '年糕',
-    plant: '白玉多肉',
+    name: '四叶',
+    plant: '四叶草',
     archetype: '淡定佛系型',
     personality: 'serene',
     personalityTitle: '淡定佛系 · 无动于衷',
-    summary: '低唤醒、高耐受、低表达，不主动迎合。日常抚摸和呼唤默认不理会，继续原地晒太阳、四片叶盘纹丝不动、缓慢眨眼；给它零食并安静等待时会先抬眼观察，再缓慢伸出一根叶尖或挪近半步；只有反复越界才慢慢起身走开。',
+    summary: '低唤醒、高耐受、低表达，不主动迎合。日常抚摸和呼唤默认不理会，继续原地晒太阳、四片心形叶纹丝不动、缓慢眨眼；给它零食并安静等待时会先抬眼观察，再缓慢伸出一片叶尖或挪近半步；只有反复越界才慢慢起身走开。',
     dominant: 'indifferent',
     allowedReactions: ['indifferent', 'tentative', 'comply', 'avoid'],
-    signatureMove: '继续原地晒太阳，四片叶盘纹丝不动，缓慢眨眼，表情平静；顶多慢慢转一下叶尖或挪近半步。',
+    signatureMove: '继续原地晒太阳，四片心形叶纹丝不动，缓慢眨眼，表情平静；顶多慢慢转一下叶尖或挪近半步。',
     primaryTrigger: { id: 'high-patience-baseline', label: '耐心充足时默认不理会' },
     keyStat: { stat: 'patience', label: '耐心', why: '初始耐心最高、波动最小；只有连续打扰把耐心磨到阈值以下才会起身走开。' },
     memoryFocus: '连续同动作次数与耐心阈值（25~30）；饱食 <55 时才愿意吃零食，且吃前会先观察等待。',
@@ -101,7 +104,7 @@ export const PETS: Record<PetId, PetProfile> = {
     likes: ['brush', 'snack'],
     dislikes: ['call', 'play'],
     look: { hair: '#5fa87a', hairShade: '#2f5e40', dress: '#b7e4b0', dressShade: '#3f7a55', ribbon: '#f5b3ae', skin: '#fff1e4' },
-    asset: { model: '/models/clover.glb', modelLabel: 'clover.glb · 四叶草', preview: '/assets/pets/clover.png', previewSource: 'preview/clover_preview.png', motif: '四片叶盘（纹丝不动）' },
+    asset: { model: '/models/clover.glb', modelLabel: 'clover.glb · 四叶草', preview: '/assets/pets/clover.png', previewSource: 'preview/clover_preview.png', motif: '四片心形叶（纹丝不动）' },
     growth: [
       '默认（耐心 ≥25）：抚摸 / 呼唤 / 握手 / 梳理 / 逗玩全部无动于衷（indifferent），喂零食在饱食 ≥55 时也不吃。',
       '饱食 <55 喂零食：先抬眼观察，再慢慢伸出叶尖或挪近半步（试探靠近 tentative）；饿到 <35 才慢条斯理吃完（顺从 comply）。',
@@ -111,17 +114,18 @@ export const PETS: Record<PetId, PetProfile> = {
   },
 
   // ─────────────────────────────────────────────────────────────
+  // 4. 莓莓 · 草莓 · 毒舌高冷
   natie: {
     id: 'natie',
-    name: '拿铁',
-    plant: '蓝雪花',
+    name: '莓莓',
+    plant: '草莓',
     archetype: '毒舌高冷型',
     personality: 'sardonic',
     personalityTitle: '毒舌高冷 · 翻白眼',
-    summary: '高自尊、低服从，重边界和等价交换，情绪不外放。脸上清晰可见地半眯眼、眼球上翻、侧瞥、嘴角下压、抬下巴扭头，同时抱臂；脸侧小白花轻轻一抖，叶片绝不会遮住眼睛。不采用激烈肢体反抗。',
+    summary: '高自尊、低服从，重边界和等价交换，情绪不外放。脸上清晰可见地半眯眼、眼球上翻、侧瞥、嘴角下压、抬下巴扭头，同时抱臂；脸侧草莓发饰与绿叶轻轻一抖，叶片绝不会遮住眼睛。不采用激烈肢体反抗。',
     dominant: 'eyeRoll',
     allowedReactions: ['eyeRoll', 'reluctant', 'avoid'],
-    signatureMove: '脸上清晰可见地半眯眼、眼球上翻，随后侧瞥，嘴角下压，抬下巴扭头，同时抱起手臂，脸侧小白花轻轻一抖（叶片不遮眼）。',
+    signatureMove: '脸上清晰可见地半眯眼、眼球上翻，随后侧瞥，嘴角下压，抬下巴扭头，同时抱起手臂；脸侧草莓发饰与绿叶轻轻一抖（叶片不遮眼）。',
     primaryTrigger: { id: 'patience-or-repeat', label: '耐心不足（<40）或连续打扰（≥2 次）' },
     keyStat: { stat: 'satiety', label: '饱食', why: '等价交换：有零食 / 刚被喂过或高信任时，才会看心情勉强配合。' },
     memoryFocus: '此前 40 秒内是否喂过零食（最近互动里的零食记录）与连续同动作次数；翻白眼条件始终优先于勉强配合。',
@@ -132,7 +136,7 @@ export const PETS: Record<PetId, PetProfile> = {
     likes: ['snack'],
     dislikes: ['pet', 'call', 'play'],
     look: { hair: '#ec7684', hairShade: '#a83c4e', dress: '#ffb3b8', dressShade: '#c94f63', ribbon: '#fff0f1', skin: '#fff1e4' },
-    asset: { model: '/models/strawberry.glb', modelLabel: 'strawberry.glb · 小莓果', preview: '/assets/pets/berry.png', previewSource: 'preview/strawberry_preview.png', motif: '草莓果与脸侧小白花（蓝雪花）' },
+    asset: { model: '/models/strawberry.glb', modelLabel: 'strawberry.glb · 小莓果', preview: '/assets/pets/berry.png', previewSource: 'preview/strawberry_preview.png', motif: '草莓发饰、草莓叶与果形裙饰' },
     growth: [
       '默认（信任 <50、耐心 <40 或连续同动作 ≥2）：半眯眼、眼球上翻、侧瞥、抱臂（翻白眼 eyeRoll）。',
       '信任 ≥50 且耐心 ≥40、近期喂过零食（40 秒内）：看心情勉强配合（reluctant）——但上面任一翻白眼条件仍优先。',
@@ -142,10 +146,11 @@ export const PETS: Record<PetId, PetProfile> = {
   },
 
   // ─────────────────────────────────────────────────────────────
+  // 5. 芽芽 · 豆芽 · 谨慎敏感
   xiaojin: {
     id: 'xiaojin',
-    name: '小谨',
-    plant: '含羞草',
+    name: '芽芽',
+    plant: '豆芽',
     archetype: '谨慎敏感型',
     personality: 'cautious',
     personalityTitle: '谨慎敏感 · 安全优先',
@@ -163,7 +168,7 @@ export const PETS: Record<PetId, PetProfile> = {
     likes: ['brush', 'snack'],
     dislikes: ['play', 'call'],
     look: { hair: '#c3dd97', hairShade: '#8eae63', dress: '#e4efc4', dressShade: '#718c4d', ribbon: '#f4b8ae', skin: '#fff1e4' },
-    asset: { model: '/models/bean.glb', modelLabel: 'bean.glb · 小豆芽', preview: '/assets/pets/sprout.png', previewSource: 'preview/bean_preview.png', motif: '两片会合拢的嫩芽叶' },
+    asset: { model: '/models/bean.glb', modelLabel: 'bean.glb · 小豆芽', preview: '/assets/pets/sprout.png', previewSource: 'preview/bean_preview.png', motif: '头顶两片会合拢的嫩芽叶' },
     growth: [
       '默认（信任 <36、举动突然）：芽叶合拢、缩肩躲到花盆后（警觉回避 avoid）。',
       '连续逼近 2 次 / 耐心 <36 / 精力 <30：继续回避，程度加重；连续 4 次抚摸会整个人缩进花盆后。',
@@ -174,10 +179,11 @@ export const PETS: Record<PetId, PetProfile> = {
   },
 
   // ─────────────────────────────────────────────────────────────
+  // 6. 萝萝 · 绿萝 · 黏人依赖
   tengteng: {
     id: 'tengteng',
-    name: '藤藤',
-    plant: '常春藤',
+    name: '萝萝',
+    plant: '绿萝',
     archetype: '黏人依赖型',
     personality: 'clingy',
     personalityTitle: '黏人依赖 · 焦虑讨好',
@@ -187,7 +193,7 @@ export const PETS: Record<PetId, PetProfile> = {
     signatureMove: '腕部细藤轻轻缠上你的衣角或手腕，跟在你脚边，反复抬头看你、拉一拉袖子，小声哼唧；被安抚后靠近贴贴。',
     primaryTrigger: { id: 'companion-count', label: '被忽略计数累积（你关注了别的宠物）' },
     keyStat: { stat: 'mood', label: '心情', why: '被冷落时心情下降最明显，得到安抚又最快回升，是它黏人与否的晴雨表。' },
-    memoryFocus: '专属「被忽略计数 companion」：你每关注其他宠物一次 +1（只更新藤藤自己的记忆），它被互动一次则清零。',
+    memoryFocus: '专属「被忽略计数 companion」：你每关注其他宠物一次 +1（只更新萝萝自己的记忆），它被互动一次则清零。',
     accent: '#5E9660',
     palette: { body: '#8FC08A', bodyLight: '#BFE0B0', bodyDark: '#5E9660', ink: '#4E7A50', cheek: '#F3B8AE', eye: '#3B4A3A', glow: '#DFF6C8' },
     initial: { trust: 58, mood: 56, patience: 62, energy: 72, satiety: 54 },
@@ -195,7 +201,7 @@ export const PETS: Record<PetId, PetProfile> = {
     likes: ['pet', 'shake', 'brush'],
     dislikes: ['play'],
     look: { hair: '#79b97e', hairShade: '#4e7a50', dress: '#bfe0b0', dressShade: '#5e9660', ribbon: '#f3b8ae', skin: '#fff1e4' },
-    asset: { model: '/models/leaf3d.glb', modelLabel: 'leaf3d.glb · 绿萝叶灵', preview: '/assets/pets/leaf.png', previewSource: 'preview/leaf3d_preview.png', motif: '心形常春藤叶与腕部细藤' },
+    asset: { model: '/models/leaf3d.glb', modelLabel: 'leaf3d.glb · 绿萝叶灵', preview: '/assets/pets/leaf.png', previewSource: 'preview/leaf3d_preview.png', motif: '心形绿萝叶与腕部细藤' },
     growth: [
       '默认（companion=0）：抚摸 / 握手 / 梳理凑近贴贴（亲近顺从 closeComply）；呼唤 / 喂零食 / 逗玩带点求确认的黏人（焦虑讨好 anxious）。',
       '被忽略计数 ≥1：呼唤时细藤先缠衣角、小跑扑来；≥2 时抚摸 / 握手 / 梳理 / 喂零食 / 逗玩全部转为焦虑讨好。',
@@ -206,17 +212,18 @@ export const PETS: Record<PetId, PetProfile> = {
   },
 
   // ─────────────────────────────────────────────────────────────
+  // 7. 松果 · 松树 · 务实吃货
   yuanbao: {
     id: 'yuanbao',
-    name: '元宝',
-    plant: '金桔',
+    name: '松果',
+    plant: '松树',
     archetype: '务实吃货型',
     personality: 'pragmatic',
     personalityTitle: '务实吃货 · 条件顺从',
-    summary: '食物动机极高，无利不动，不懂矜持。见到零食时头顶金桔果和枝叶一下竖起、眼睛发亮、坐直伸出双手；没有零食或已经吃饱时打哈欠、枝叶背对你、敷衍地抬手。它没有面子和矜持包袱，也不会翻白眼。',
+    summary: '食物动机极高，无利不动，不懂矜持。见到零食时头顶松果和松针枝一下竖起、眼睛发亮、坐直伸出双手；没有零食或已经吃饱时打哈欠、松针枝背对你、敷衍地抬手。它没有面子和矜持包袱，也不会翻白眼。',
     dominant: 'conditional',
     allowedReactions: ['conditional', 'reluctant', 'indifferent', 'tentative'],
-    signatureMove: '头顶金桔果和枝叶一下竖起，眼睛发亮，盯住零食，坐直并主动伸出双手；没吃的就打个哈欠、枝叶背过去、敷衍地抬一下手。',
+    signatureMove: '头顶松果和松针枝一下竖起，眼睛发亮，盯住零食，坐直并主动伸出双手；没吃的就打个哈欠、松针枝背过去、敷衍地抬一下手。',
     primaryTrigger: { id: 'food-and-hunger', label: '有零食且未饱腹' },
     keyStat: { stat: 'satiety', label: '饱食', why: '饱腹度是核心：越低越积极，越饱响应越弱，达到阈值直接无动于衷。' },
     memoryFocus: '连续喂零食次数；饱腹 68 / 85 两级阈值；饿到 <25 时会闻你的手找吃的（试探靠近）。',
@@ -227,26 +234,27 @@ export const PETS: Record<PetId, PetProfile> = {
     likes: ['snack'],
     dislikes: ['call', 'pet'],
     look: { hair: '#6fa87a', hairShade: '#3e6b47', dress: '#a9d6a6', dressShade: '#4e8557', ribbon: '#f0b5aa', skin: '#fff1e4' },
-    asset: { model: '/models/pine.glb', modelLabel: 'pine.glb · 松树苗苗', preview: '/assets/pets/sapling.png', previewSource: 'preview/pine_preview.png', motif: '金桔果与松针状枝叶' },
+    asset: { model: '/models/pine.glb', modelLabel: 'pine.glb · 松树苗苗', preview: '/assets/pets/sapling.png', previewSource: 'preview/pine_preview.png', motif: '头顶松果与松针枝叶' },
     growth: [
-      '喂零食：饱食 <68 → 条件顺从 conditional（金桔果竖起、双手伸出）；68~84 → 勉强配合 reluctant；≥85 → 无动于衷 / 打哈欠。',
+      '喂零食：饱食 <68 → 条件顺从 conditional（松果与松针枝竖起、双手伸出）；68~84 → 勉强配合 reluctant；≥85 → 无动于衷 / 打哈欠。',
       '其他动作默认无动于衷（无利不起早，敷衍抬手）；饿到饱食 <25 时会凑近嗅你的手找吃的（试探靠近 tentative）。',
       '连续喂 4 次（且已半饱）→ 勉强配合，越饱响应越弱；之后立刻恢复冷淡（无动于衷）。'
     ]
   },
 
   // ─────────────────────────────────────────────────────────────
+  // 8. 菇菇 · 发光蘑菇 · 顽皮挑衅
   naonao: {
     id: 'naonao',
-    name: '闹闹',
-    plant: '蒲公英',
+    name: '菇菇',
+    plant: '发光蘑菇',
     archetype: '顽皮挑衅型',
     personality: 'mischievous',
     personalityTitle: '顽皮挑衅 · 游戏心态',
-    summary: '高精力、爱刺激，把互动当成游戏。抢走梳理小刷子或零食，轻点你的手又跳开，躲到门后突然探头，假装没听见，蓬起蒲公英绒球让飞絮围着你转。它和墨兰不同：不是厌恶控制而退缩，而是主动挑事求玩。',
+    summary: '高精力、爱刺激，把互动当成游戏。抢走梳理小刷子或零食，轻点你的手又跳开，躲到门后突然探头，假装没听见，顶起红伞盖让发光孢子围着你转。它和棘棘不同：不是厌恶控制而退缩，而是主动挑事求玩。',
     dominant: 'tease',
     allowedReactions: ['tease', 'fulfilled', 'comply', 'indifferent'],
-    signatureMove: '一把抢走梳理用的小刷子或零食，轻点你的手背又跳开，躲到门后突然探头，假装没听见，蓬起蒲公英绒球让飞絮围着你转圈。',
+    signatureMove: '一把抢走梳理用的小刷子或零食，轻点你的手背又跳开，躲到门后突然探头，假装没听见，顶起红底白斑伞盖、蓬起发光孢子围着你转圈。',
     primaryTrigger: { id: 'boredom-and-energy', label: '高精力且高无聊度' },
     keyStat: { stat: 'energy', label: '精力', why: '精力高才闹得动；精力耗尽会安静下来配合休息。' },
     memoryFocus: '无聊度 boredom（随时间与高精力上涨）与玩耍满足度 play（逗玩一次 +26，之后随时间下降）；逗玩对其影响最大。',
@@ -257,7 +265,7 @@ export const PETS: Record<PetId, PetProfile> = {
     likes: ['play'],
     dislikes: ['call', 'snack'],
     look: { hair: '#e58a86', hairShade: '#a85a58', dress: '#f7c1b8', dressShade: '#c46e6c', ribbon: '#ffe9a8', skin: '#fff1e4' },
-    asset: { model: '/models/mushroom.glb', modelLabel: 'mushroom.glb · 发光蘑菇崽', preview: '/assets/pets/mushroom.png', previewSource: 'preview/mushroom_preview.png', motif: '蒲公英绒球与飞絮（模型伞盖/孢子）' },
+    asset: { model: '/models/mushroom.glb', modelLabel: 'mushroom.glb · 发光蘑菇崽', preview: '/assets/pets/mushroom.png', previewSource: 'preview/mushroom_preview.png', motif: '红底白斑伞盖与发光孢子' },
     growth: [
       '默认（精力高、玩得不够）：抢刷子 / 抢零食 / 躲门后探头 / 轻点手跳开（游戏式挑衅 tease）。',
       '逗玩 1 次：玩耍满足度 +26；累计 ≥68 后转为尽兴配合 fulfilled，主动乖乖坐下休息。',
@@ -267,7 +275,7 @@ export const PETS: Record<PetId, PetProfile> = {
   }
 }
 
-/** 展示顺序：与最终版八只角色基线顺序一致（墨兰 / 葵葵 / 年糕 / 拿铁 / 小谨 / 藤藤 / 元宝 / 闹闹） */
+/** 展示顺序：按最终版八只角色基线顺序（棘棘 / 葵葵 / 四叶 / 莓莓 / 芽芽 / 萝萝 / 松果 / 菇菇） */
 export const PET_ORDER: PetId[] = ['molan', 'kuikui', 'niangao', 'natie', 'xiaojin', 'tengteng', 'yuanbao', 'naonao']
 
 export function cloneStats(s: Stats): Stats {
