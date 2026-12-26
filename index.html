@@ -3,7 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self' plantmusic:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: plantmusic:; media-src 'self' plantmusic:; connect-src 'self' https:;" />
+    <!-- connect-src 追加 petmodel: / data: / blob:：主窗口「宠物 · 性格」主舞台需要用 GLTFLoader 从 petmodel:// 拉取真实 GLB 模型 -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' plantmusic:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: plantmusic:; media-src 'self' plantmusic:; connect-src 'self' https: petmodel: data: blob:;" />
     <title>植语 · 桌面宠物音乐</title>
   </head>
   <body>

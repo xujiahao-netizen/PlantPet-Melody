@@ -24,7 +24,8 @@ import {
   type ReactionKind,
   type Stats
 } from '../pet/plant/core/types'
-import { PET_SPECIES, PlantRulesSession } from '../pet/plant/session'
+import { PET_SPECIES, PlantRulesSession, reactionDurationMs } from '../pet/plant/session'
+import PetStage from './PetStage.vue'
 
 const api = window.plantPet
 
@@ -41,6 +42,9 @@ const sideView = ref<'history' | 'compare' | 'matrix'>('history')
 const compareAction = ref<ActionId>('pet')
 const lastDecision = ref<DecisionBroadcast | null>(null)
 const showAudit = ref(false)
+/** 主舞台表演脉冲：每次收到互动判定就递增 seq，触发 PetStage 播放对应反应的器官 / 表情 / 身体表演 */
+const stagePulse = ref<{ reaction: ReactionKind; seq: number; duration: number } | null>(null)
+let pulseSeq = 0
 const hint = ref('')
 let hintTimer: number | undefined
 let refreshTimer: number | undefined
@@ -83,6 +87,8 @@ function flash(text: string): void {
 
 function act(action: ActionId | 'rest' | 'resetAll'): void {
   if (action === 'resetAll') {
+    lastDecision.value = null
+    stagePulse.value = null
     api.panelPetAction({ action: 'resetAll' })
     flash('已重置全部八只的状态与记忆')
     window.setTimeout(refresh, 400)
@@ -103,6 +109,7 @@ function act(action: ActionId | 'rest' | 'resetAll'): void {
 // —— 判定详情（由宠物窗口判定后广播过来） ——
 interface DecisionView {
   kind: 'interact' | 'rest'
+  petId: PetId
   petName: string
   accent: string
   time: string
@@ -139,6 +146,7 @@ const decisionView = computed<DecisionView | null>(() => {
     const meta = reactionMeta(dec.reaction)
     return {
       kind: 'interact',
+      petId: d.petId,
       petName: p.name,
       accent: p.accent,
       time: fmtTime(dec.at),
@@ -158,6 +166,7 @@ const decisionView = computed<DecisionView | null>(() => {
   }
   return {
     kind: 'rest',
+    petId: d.petId,
     petName: p.name,
     accent: p.accent,
     time: fmtTime(d.at),
@@ -183,6 +192,16 @@ function applyDecisionPayload(raw: string): void {
     if (!parsed || (parsed.kind !== 'interact' && parsed.kind !== 'rest' && parsed.kind !== 'reset')) return
     lastDecision.value = parsed
     if (parsed.kind !== 'reset') selected.value = parsed.petId
+    if (parsed.kind === 'interact') {
+      pulseSeq += 1
+      stagePulse.value = {
+        reaction: parsed.decision.reaction,
+        seq: pulseSeq,
+        duration: reactionDurationMs(parsed.decision.reaction)
+      }
+    } else if (parsed.kind === 'reset') {
+      stagePulse.value = null
+    }
     refresh()
   } catch {
     /* 忽略非法载荷 */
@@ -442,18 +461,40 @@ onUnmounted(() => {
     <div class="panel-body">
       <!-- 左：当前对象档案 + 状态 + 互动 + 本次判定详情 -->
       <section class="card hero">
-        <header class="hero-head">
-          <div class="hero-title">
-            <span class="hero-name" :style="{ color: profile.accent }">{{ profile.name }}</span>
-            <span class="hero-plant">{{ profile.plant }}</span>
-            <span class="hero-arch">{{ profile.archetype }}</span>
+        <div class="hero-top">
+          <div class="hero-info">
+            <header class="hero-head">
+              <div class="hero-title">
+                <span class="hero-name" :style="{ color: profile.accent }">{{ profile.name }}</span>
+                <span class="hero-plant">{{ profile.plant }}</span>
+                <span class="hero-arch">{{ profile.archetype }}</span>
+              </div>
+            </header>
+            <div class="hero-sub">
+              <p class="hero-title2">{{ profile.personalityTitle }}</p>
+              <div class="hero-last" :style="{ color: lastReaction.color, background: lastReaction.soft }">
+                最近反应 · {{ lastReaction.label }}
+              </div>
+            </div>
+            <p class="hero-sum" :title="profile.summary">{{ profile.summary }}</p>
+            <div class="meta-line hero-meta">
+              <span>主导反应：<b :style="{ color: reactionMeta(profile.dominant).color }">{{ reactionMeta(profile.dominant).label }}</b></span>
+              <span>最关键状态：<b>{{ profile.keyStat.label }}</b></span>
+              <span>植物器官：{{ profile.asset.motif }}</span>
+            </div>
           </div>
-          <div class="hero-last" :style="{ color: lastReaction.color, background: lastReaction.soft }">
-            最近反应 · {{ lastReaction.label }}
-          </div>
-        </header>
-        <p class="hero-title2">{{ profile.personalityTitle }}</p>
-        <p class="hero-sum" :title="profile.summary">{{ profile.summary }}</p>
+          <!-- 主舞台：实际 GLB 模型 + 物种器官 + 表情层，随判定实时表演 -->
+          <PetStage
+            class="hero-stage"
+            :pet-id="selected"
+            :species="PET_SPECIES[selected]"
+            :accent="profile.accent"
+            :stats="stats"
+            :reaction="stagePulse?.reaction ?? null"
+            :seq="stagePulse?.seq ?? 0"
+            :duration="stagePulse?.duration ?? 2500"
+          />
+        </div>
 
         <div class="stats">
           <div v-for="k in STAT_KEYS" :key="k" class="stat-row">
@@ -463,12 +504,6 @@ onUnmounted(() => {
             </div>
             <span class="stat-num">{{ Math.round(stats[k]) }}</span>
           </div>
-        </div>
-
-        <div class="meta-line">
-          <span>主导反应：<b :style="{ color: reactionMeta(profile.dominant).color }">{{ reactionMeta(profile.dominant).label }}</b></span>
-          <span>最关键状态：<b>{{ profile.keyStat.label }}</b></span>
-          <span>植物器官：{{ profile.asset.motif }}</span>
         </div>
 
         <div class="actions">
@@ -498,8 +533,14 @@ onUnmounted(() => {
       <!-- 右：本次判定详情 + 互动记录 / 同一动作看八宠 / 初始对照表 -->
       <section class="card side">
         <!-- 本次判定详情：规则编号 / 反应类型 / 姿态 / 表情 / 植物器官 / 台词 / 状态变化 / 为什么 -->
-        <div v-if="decisionView" class="decision" :style="{ '--dc': decisionView.accent }">
+        <div v-if="decisionView" class="decision" :class="{ other: decisionView.petId !== selected }" :style="{ '--dc': decisionView.accent }">
           <header class="dec-head">
+            <button
+              class="dec-scope"
+              :class="{ other: decisionView.petId !== selected }"
+              :title="decisionView.petId === selected ? '当前选中对象的判定' : '这是另一只宠物最近的判定，点击切回它'"
+              @click="selected = decisionView.petId"
+            >{{ decisionView.petId === selected ? '本次判定' : '最近一次 · 点此切回' }}</button>
             <span class="dec-who">{{ decisionView.petName }} · {{ decisionView.actionLabel }}</span>
             <span class="dec-badge" :style="{ color: decisionView.reactionColor, background: decisionView.reactionSoft }">{{ decisionView.reactionLabel }}</span>
             <span class="dec-rule">{{ decisionView.ruleId }}</span>
@@ -720,12 +761,16 @@ onUnmounted(() => {
 
 /* —— 左栏 —— */
 .hero { display: flex; flex-direction: column; gap: 8px; }
-.hero-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.hero-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.hero-top { display: grid; grid-template-columns: minmax(0, 1fr) 186px; gap: 10px; align-items: stretch; }
+.hero-info { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.hero-stage { height: 152px; }
+.hero-head { display: flex; align-items: center; justify-content: space-between; gap: 6px 8px; flex-wrap: wrap; }
+.hero-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex-wrap: wrap; }
 .hero-name { font-size: 22px; font-weight: 800; letter-spacing: 1px; }
 .hero-plant { font-size: 12px; color: var(--text-soft); }
 .hero-arch { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); color: var(--text-soft); white-space: nowrap; }
-.hero-last { font-size: 11px; padding: 3px 9px; border-radius: 999px; white-space: nowrap; font-weight: 600; }
+.hero-sub { display: flex; align-items: center; justify-content: space-between; gap: 4px 6px; flex-wrap: wrap; }
+.hero-last { font-size: 10.5px; padding: 2px 8px; border-radius: 999px; white-space: nowrap; font-weight: 600; }
 .hero-title2 { margin: 0; font-size: 12px; color: var(--text-soft); }
 .hero-sum { margin: 0; font-size: 11px; line-height: 1.6; color: var(--text-soft); opacity: 0.92;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -738,6 +783,7 @@ onUnmounted(() => {
 .stat-num { font-size: 12px; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
 
 .meta-line { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 11px; color: var(--text-soft); }
+.hero-meta { margin-top: auto; gap: 4px 10px; }
 .meta-line b { font-weight: 700; color: var(--text); }
 
 .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
@@ -777,7 +823,21 @@ onUnmounted(() => {
   padding: 7px 10px 8px 10px;
   margin-bottom: 9px;
   flex: none;
+  transition: opacity 0.2s;
 }
+.decision.other { opacity: 0.82; }
+.dec-scope {
+  font-size: 9.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary-dark);
+  white-space: nowrap;
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+.dec-scope.other { background: #f5efe2; color: #8a744e; border-color: #e7d9bf; }
+.dec-scope:hover { border-color: currentColor; }
 .dec-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
 .dec-who { font-size: 12px; font-weight: 700; color: var(--text); }
 .dec-badge { font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 999px; }

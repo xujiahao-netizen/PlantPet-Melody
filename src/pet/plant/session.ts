@@ -76,6 +76,11 @@ export interface ActiveReaction {
   duration: number
 }
 
+/** 某种反应的舞台表演时长（毫秒）；主窗口小舞台与花园 / 桌面漫游保持一致 */
+export function reactionDurationMs(kind: ReactionKind): number {
+  return REACTION_MS[kind] ?? 2500
+}
+
 /** 渲染层一帧需要的植物规则视图 */
 export interface PlantView {
   petId: PetId
