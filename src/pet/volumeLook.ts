@@ -9,19 +9,22 @@
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 
-/** 基础曝光保持原有明亮度，靠降低平光/提高方向光来拉开明暗层次 */
-export const VOLUME_EXPOSURE = 1.32
-export const VOLUME_AMBIENT = 0.15
-export const VOLUME_ENV = 0.25
-export const VOLUME_HEMI = 0.28
-export const VOLUME_KEY = 3.45
-export const VOLUME_RIM = 2.35
-export const VOLUME_FILL = 0.20
-export const VOLUME_NORMAL_SCALE = 1.95
+/**
+ * 立体塑形参数：把整体曝光从过曝区压回中间调，大幅收掉平铺光，
+ * 由斜侧主光与背后轮廓光负责亮面/暗面/边缘层次（配色与贴图完全不变）。
+ */
+export const VOLUME_EXPOSURE = 0.98
+export const VOLUME_AMBIENT = 0.08
+export const VOLUME_ENV = 0.16
+export const VOLUME_HEMI = 0.18
+export const VOLUME_KEY = 3.30
+export const VOLUME_RIM = 2.60
+export const VOLUME_FILL = 0.10
+export const VOLUME_NORMAL_SCALE = 2.25
 
-/** 基础展示角：约 16° 侧转 + 3° 俯视，让厚度、侧脸与结构层次可见 */
-export const BASE_YAW = 0.28
-export const BASE_PITCH = -0.055
+/** 基础展示角：约 21° 侧转 + 5° 俯视，让厚度、侧脸与结构层次更清晰 */
+export const BASE_YAW = 0.36
+export const BASE_PITCH = -0.085
 
 export interface VolumeLighting {
   ambient: THREE.AmbientLight
