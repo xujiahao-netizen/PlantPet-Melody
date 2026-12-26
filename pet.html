@@ -7,9 +7,9 @@
     <style>
       html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; }
       canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
-      /* 3D 宠物在底层；2D 画布只画粒子/音符，叠在上层 */
-      #pet-gl-canvas { z-index: 1; }
-      #pet-canvas { z-index: 2; pointer-events: none; }
+      /* 3D 宠物在底层；2D 画布只画粒子/音符/悬停名牌，叠在上层并负责接收鼠标/右键事件（与 pet.ts 的 canvas 监听同一个元素） */
+      #pet-gl-canvas { z-index: 1; pointer-events: none; }
+      #pet-canvas { z-index: 2; }
     </style>
   </head>
   <body>

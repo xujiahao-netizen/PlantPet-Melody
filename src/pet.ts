@@ -24,7 +24,7 @@ import { AudioLinker } from './pet/AudioLinker'
 import { PETS } from './pet/plant/core/pets'
 import { REACTIONS } from './pet/plant/core/reactions'
 import type { ActionId, ReactionKind } from './pet/plant/core/types'
-import { PlantRulesSession, briefOf, fmtDelta, type ReactionBrief } from './pet/plant/session'
+import { PlantRulesSession, SPECIES_PET, briefOf, fmtDelta, type ReactionBrief } from './pet/plant/session'
 import {
   MODEL_BRIGHTNESS_STEP,
   clampModelBrightness,
@@ -894,6 +894,88 @@ function paintReactionBubble(L: BubbleLayout): void {
   ctx.restore()
 }
 
+/**
+ * 悬停标识（清楚标出当前互动对象）：
+ *  - 脚下呼吸脉动的虚线圆环（强调色）
+ *  - 头顶名牌：宠物名（强调色加粗）+ 植物种类 +「点击互动」
+ *  - 该宠物正在展示判定气泡时不叠加（气泡标题已写明名字与规则编号）
+ */
+function drawHoverMarker(nowMs: number): void {
+  if (soloMode) return
+  const p = hovered
+  if (!p || p.out || p.dragging || !p.hover) return
+  if (p.bubble && nowMs < p.bubble.until) return
+  const prof = PETS[SPECIES_PET[p.def.species]]
+  if (!prof) return
+  const accent = prof.accent
+  const sc = p.scale
+  const pulse = 0.5 + 0.5 * Math.sin(nowMs / 260)
+
+  // 1) 脚下圆环：只圈住宠物落脚处，半透明虚线缓慢呼吸
+  const rx = clamp(p.x, 40, Math.max(40, W - 40))
+  ctx.save()
+  ctx.globalAlpha = 0.5 + 0.3 * pulse
+  ctx.strokeStyle = accent
+  ctx.lineWidth = 1.6
+  ctx.setLineDash([5, 4])
+  ctx.beginPath()
+  ctx.ellipse(rx, p.y - p.lift + 3, 36 * sc + 2 * pulse, 9 * sc + 1.2 * pulse, 0, 0, Math.PI * 2)
+  ctx.stroke()
+  ctx.restore()
+
+  // 2) 头顶名牌
+  const name = prof.name
+  const sub = `${prof.plant} · 点击互动`
+  ctx.save()
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'middle'
+  ctx.font = '700 11px "Microsoft YaHei", system-ui, sans-serif'
+  const nw = ctx.measureText(name).width
+  ctx.font = '9.5px "Microsoft YaHei", system-ui, sans-serif'
+  const sw = ctx.measureText(sub).width
+  const bw = Math.ceil(nw + sw + 18 + 5)
+  const bh = 21
+  const headTop = p.y - p.lift - 152 * sc
+  const bx = clamp(p.x - bw / 2, 6, Math.max(6, W - bw - 6))
+  let by = headTop - bh - 8
+  if (by < 4) by = 4
+  // 小尾巴指向宠物头顶
+  const tx = clamp(p.x, bx + 12, bx + bw - 12)
+  ctx.shadowColor = 'rgba(40, 58, 42, 0.2)'
+  ctx.shadowBlur = 8
+  ctx.shadowOffsetY = 2
+  ctx.fillStyle = 'rgba(255, 253, 246, 0.97)'
+  roundRectPath(ctx, bx, by, bw, bh, 10)
+  ctx.fill()
+  ctx.shadowColor = 'transparent'
+  ctx.shadowOffsetY = 0
+  ctx.beginPath()
+  ctx.moveTo(tx - 5, by + bh - 0.6)
+  ctx.lineTo(tx, by + bh + 5)
+  ctx.lineTo(tx + 5, by + bh - 0.6)
+  ctx.closePath()
+  ctx.fillStyle = 'rgba(255, 253, 246, 0.97)'
+  ctx.fill()
+  ctx.strokeStyle = accent
+  ctx.globalAlpha = 0.8
+  ctx.lineWidth = 1.1
+  roundRectPath(ctx, bx, by, bw, bh, 10)
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.moveTo(tx - 5, by + bh)
+  ctx.lineTo(tx, by + bh + 5)
+  ctx.lineTo(tx + 5, by + bh)
+  ctx.stroke()
+  ctx.globalAlpha = 1
+  ctx.fillStyle = accent
+  ctx.font = '700 11px "Microsoft YaHei", system-ui, sans-serif'
+  ctx.fillText(name, bx + 9, by + bh / 2 + 0.5)
+  ctx.fillStyle = '#6E7A69'
+  ctx.font = '9.5px "Microsoft YaHei", system-ui, sans-serif'
+  ctx.fillText(sub, bx + 9 + nw + 5, by + bh / 2 + 0.5)
+  ctx.restore()
+}
+
 function drawBubbles(nowMs: number): void {
   const items: BubbleLayout[] = []
   for (const p of pets) {
@@ -1545,6 +1627,8 @@ function frame(now: number): void {
   // 3D 渲染器不碰 2D 画布，粒子层需自行清屏，避免拖尾残影
   ctx.clearRect(0, 0, W, H)
   if (renderer) particles.draw(ctx)
+  // 悬停标识（圆环 + 名牌）：先画在宠物下方，判定气泡再压在上层
+  if (!animPaused) drawHoverMarker(Date.now())
   // 规则反应气泡：规则编号 + 反应类型 + 台词 + 状态变化（压在粒子层之上）
   if (!animPaused) drawBubbles(Date.now())
   requestAnimationFrame(frame)

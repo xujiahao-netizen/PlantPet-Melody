@@ -26,13 +26,18 @@ onMounted(() => {
 onUnmounted(() => offDesktopMode?.())
 
 /**
- * 模式胶囊：
+ * 模式胶囊（真正的双向切换）：
  *  - 桌面漫游中 → 切到草坪花园（主进程会把主窗口收进托盘，草坪完整露出）
- *  - 草坪花园中（主窗口打开时草坪会自动让位）→ 把主窗口收进托盘，草坪重新露出
+ *  - 草坪花园中 → 切到桌面漫游（桌面图标大小互动），并把主窗口收进托盘，避免盖住桌面上的宠物
+ * 只想收起主窗口而不换模式时，用标题栏的「□ 隐藏到托盘」按钮。
  */
 function switchMode(): void {
-  if (desktopOn.value) api.desktopToggle(false)
-  else api.closeToTray()
+  if (desktopOn.value) {
+    api.desktopToggle(false)
+  } else {
+    api.desktopToggle(true)
+    api.closeToTray()
+  }
 }
 </script>
 
@@ -46,7 +51,7 @@ function switchMode(): void {
         <span class="brand-sub">桌面宠物音乐</span>
       </div>
       <div class="win-actions">
-        <button class="mode-btn" :title="desktopOn ? '当前：桌面漫游（图标大小在桌面活动）→ 点击切到草坪花园' : '当前：草坪花园（主窗口打开时草坪自动让位）→ 点击把主窗口收进托盘，回到草坪'" @click="switchMode">{{ desktopOn ? '🖥 桌面漫游' : '🌿 草坪花园' }}</button>
+        <button class="mode-btn" :title="desktopOn ? '当前：桌面漫游（图标大小在桌面活动）→ 点击切到草坪花园' : '当前：草坪花园 → 点击切到桌面漫游（主窗口同时收进托盘，露出桌面上的宠物）'" @click="switchMode">{{ desktopOn ? '🖥 桌面漫游' : '🌿 草坪花园' }}</button>
         <button title="显示/隐藏宠物" @click="api.petToggle()">🐾</button>
         <button title="最小化" @click="api.minimize()">─</button>
         <button title="隐藏到托盘" @click="api.closeToTray()">□</button>
