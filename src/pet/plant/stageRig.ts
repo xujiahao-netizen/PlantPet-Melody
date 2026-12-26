@@ -752,13 +752,26 @@ export function createStageRig(petId: PetId, profile: PetProfile): StageRig {
   faceTex.colorSpace = THREE.SRGBColorSpace
   faceTex.anisotropy = 4
   const { width, height } = facePlaneSize(spec)
-  const faceGeo = new THREE.PlaneGeometry(width, height)
-  const faceMat = new THREE.MeshBasicMaterial({
+  // 轻微柱面弯曲的表情层：3/4 视角下随脸部包覆，不再像贴在正面的纸片
+  const faceGeo = new THREE.PlaneGeometry(width, height, 12, 2)
+  const fpos = faceGeo.attributes.position as THREE.BufferAttribute
+  for (let i = 0; i < fpos.count; i++) {
+    const xn = fpos.getX(i) / (width * 0.5)
+    fpos.setZ(i, -0.014 * xn * xn)
+  }
+  fpos.needsUpdate = true
+  faceGeo.computeVertexNormals()
+  // 参与同一套立体光照（带少量自发光保住高光），避免五官像不受光的平面贴纸
+  const faceMat = new THREE.MeshStandardMaterial({
     map: faceTex,
+    emissiveMap: faceTex,
+    emissive: new THREE.Color(0x2c2c2c),
+    emissiveIntensity: 0.35,
+    roughness: 0.86,
+    metalness: 0,
     transparent: true,
     depthTest: false,
-    depthWrite: false,
-    toneMapped: false
+    depthWrite: false
   })
   const faceMesh = new THREE.Mesh(faceGeo, faceMat)
   faceMesh.name = 'face-layer'

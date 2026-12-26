@@ -11,11 +11,14 @@
  */
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import type { PetConfig } from '../../shared/types'
 import type { PetDraw, GardenEnv, PetSpecies } from './PetRenderer'
 import { createStageRig, type StageRig } from './plant/stageRig'
 import { computeOrganPose } from './plant/rigModel'
+import {
+  BASE_PITCH, BASE_YAW, VOLUME_NORMAL_SCALE, applyVolumeLighting,
+  volumeAmbient, volumeEnv, volumeExposure
+} from './volumeLook'
 
 /** 物种 → GLB 文件名（public/models 下） */
 const MODEL_FILE: Record<PetSpecies, string> = {
@@ -39,14 +42,7 @@ const SCALE_MIN = 0.62
 const SCALE_MAX = 1.36
 const SIZE_LOW = 0.9
 const SIZE_HIGH = 1.1
-/**
- * 立体感打光：降低大平光式环境光，改用暖主光 + 冷轮廓光 + 半球天光 + 室内环境反射，
- * 让手办的体块、法线凹凸与边缘高光都读得出来（不再是一张平涂贴纸）。
- * 亮度滑块仍按同一系数缩放曝光/环境光/环境反射。
- */
-const GARDEN_BASE_EXPOSURE = 1.26
-const GARDEN_AMBIENT_BASE = 0.52
-const GARDEN_ENV_INTENSITY = 0.42
+/** 轻透视相机 + 统一立体塑形打光（与桌面漫游 / 主舞台一致） */
 const CAMERA_FOV = 26
 
 /** 待机动作：没人动它们时轮流摆出的"无聊小动作" */
@@ -140,7 +136,7 @@ export class Pet3DRenderer {
     this.renderer.setClearColor(0x000000, 0)
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
-    this.renderer.toneMappingExposure = GARDEN_BASE_EXPOSURE
+    this.renderer.toneMappingExposure = volumeExposure(1)
 
     // 轻透视相机：z=0 平面与原来的正交像素坐标系严格对齐（x 向右、y 向上），
     // 但手办自身的前后厚度会出现近大远小的视差，转头/摆臂时立体感明显更强。
@@ -151,29 +147,9 @@ export class Pet3DRenderer {
     this.camera.position.set(width / 2, height / 2, dist)
     this.camera.lookAt(width / 2, height / 2, 0)
 
-    // 室内环境反射（只影响 PBR 材质，不画背景）：给光滑/金属部位真实的明暗过渡
-    const pmrem = new THREE.PMREMGenerator(this.renderer)
-    const room = new RoomEnvironment()
-    this.envRT = pmrem.fromScene(room, 0.04)
-    this.scene.environment = this.envRT.texture
-    this.scene.environmentIntensity = GARDEN_ENV_INTENSITY
-    room.dispose()
-    pmrem.dispose()
-
-    // 暖主光塑形 + 冷轮廓光提亮边缘 + 半球天光补柔和的上下色差
-    this.ambient = new THREE.AmbientLight(0xffffff, GARDEN_AMBIENT_BASE)
-    this.scene.add(this.ambient)
-    const hemi = new THREE.HemisphereLight(0xf2f7ff, 0x9db786, 0.48)
-    this.scene.add(hemi)
-    const key = new THREE.DirectionalLight(0xfff3e2, 2.35)
-    key.position.set(-1.4, 1.9, 2.6)
-    this.scene.add(key)
-    const rim = new THREE.DirectionalLight(0xd6e9ff, 1.45)
-    rim.position.set(1.6, 1.0, -2.2)
-    this.scene.add(rim)
-    const fill = new THREE.DirectionalLight(0xdfe9ff, 0.36)
-    fill.position.set(1.8, -0.2, 1.2)
-    this.scene.add(fill)
+    const lighting = applyVolumeLighting(this.scene, this.renderer)
+    this.ambient = lighting.ambient
+    this.envRT = lighting.envRT
 
     // Electron 环境走自定义 petmodel:// 协议（dev/打包统一）；
     // 纯 Vite 浏览器预览走 /models/（public 目录）。
@@ -203,9 +179,9 @@ export class Pet3DRenderer {
   setBrightness(v: number): void {
     const b = Math.min(1.9, Math.max(0.55, Number.isFinite(v) ? v : 1))
     this.brightness = b
-    this.renderer.toneMappingExposure = GARDEN_BASE_EXPOSURE * b
-    if (this.ambient) this.ambient.intensity = GARDEN_AMBIENT_BASE * (0.7 + 0.3 * b)
-    this.scene.environmentIntensity = GARDEN_ENV_INTENSITY * (0.75 + 0.25 * b)
+    this.renderer.toneMappingExposure = volumeExposure(b)
+    if (this.ambient) this.ambient.intensity = volumeAmbient(b)
+    this.scene.environmentIntensity = volumeEnv(b)
   }
 
   getBrightness(): number {
@@ -433,7 +409,7 @@ export class Pet3DRenderer {
               }
               m.needsUpdate = true
               // 法线贴图加强一点，让布料/叶片/果实表面的起伏在侧光下更立体
-              if (m.normalMap && m.normalScale) m.normalScale.set(1.35, 1.35)
+              if (m.normalMap && m.normalScale) m.normalScale.set(VOLUME_NORMAL_SCALE, VOLUME_NORMAL_SCALE)
               // 缩小显示仍要精致：贴图开各向异性过滤 + 三线性 mipmap，避免小尺寸发糊
               const maxAniso = this.renderer.capabilities.getMaxAnisotropy()
               const anyM = m as unknown as Record<string, THREE.Texture | undefined>
@@ -555,8 +531,9 @@ export class Pet3DRenderer {
     node.scale.set(modelH, modelH * draw.breath * idle.sy, modelH)
     // tilt：2D 屏幕 y 向下时 rotate(tilt) 顺时针为正；世界 y 向上，符号取反
     node.rotation.z = -draw.tilt + idle.tilt
-    // 绕 y 小幅转动（东张西望），不翻到背面
-    node.rotation.y = idle.yaw
+    // 基础 3/4 展示角 + 待机东张西望，让手办厚度与侧面层次始终可见
+    node.rotation.y = BASE_YAW + idle.yaw
+    node.rotation.x = BASE_PITCH
 
     // 植物系规则表演：表情层（含翻白眼）+ 物种植物器官部件（尖刺/花瓣/心形叶/草莓/嫩芽/细藤/松果/孢子）
     if (draw.plant) {
@@ -646,8 +623,9 @@ export class Pet3DRenderer {
       depthWrite: false
     })
     const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat)
-    shadow.position.set(0, 0.015, -0.03)
-    shadow.scale.set(0.64, 0.16, 1)
+    // 投影略向右后偏，与左上斜侧主光一致
+    shadow.position.set(0.04, 0.015, -0.045)
+    shadow.scale.set(0.64, 0.17, 1)
     shadow.renderOrder = -1
     node.add(shadow)
   }

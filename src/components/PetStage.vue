@@ -9,13 +9,15 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import type { PetSpecies } from '../pet/PetRenderer'
 import { PETS } from '../pet/plant/core/pets'
 import { REACTIONS } from '../pet/plant/core/reactions'
 import { computeOrganPose } from '../pet/plant/rigModel'
 import { createStageRig, type StageRig } from '../pet/plant/stageRig'
 import type { PetId, ReactionKind, Stats } from '../pet/plant/core/types'
+import {
+  BASE_PITCH, BASE_YAW, VOLUME_NORMAL_SCALE, applyVolumeLighting, volumeExposure
+} from '../pet/volumeLook'
 
 const props = defineProps<{
   petId: PetId
@@ -39,10 +41,7 @@ const MODEL_FILE: Record<PetSpecies, string> = {
   cactus: 'cactus.glb'
 }
 
-/** 与花园 / 桌面漫游同一套立体感打光 */
-const BASE_EXPOSURE = 1.26
-const AMBIENT_BASE = 0.52
-const ENV_INTENSITY = 0.42
+/** 轻透视相机 + 与花园 / 桌面漫游同一套立体塑形打光 */
 const CAMERA_FOV = 24
 
 const boxEl = ref<HTMLDivElement | null>(null)
@@ -104,7 +103,7 @@ function requestTemplate(sp: PetSpecies): void {
             m.emissive.set('#000000')
             m.emissiveIntensity = 0
           }
-          if (m.normalMap && m.normalScale) m.normalScale.set(1.35, 1.35)
+          if (m.normalMap && m.normalScale) m.normalScale.set(VOLUME_NORMAL_SCALE, VOLUME_NORMAL_SCALE)
           m.needsUpdate = true
           if (renderer) {
             const maxAniso = renderer.capabilities.getMaxAnisotropy()
@@ -301,7 +300,8 @@ function frame(now: number): void {
     smoothBody = b
     node.position.set(b.dx, b.lift, 0)
     node.rotation.z = b.tilt
-    node.rotation.y = b.yaw
+    node.rotation.y = BASE_YAW + b.yaw
+    node.rotation.x = BASE_PITCH
     node.scale.set(b.sx, b.sy, 1)
     if (rig) {
       const pose = computeOrganPose(props.petId, kind, p, t, props.stats)
@@ -338,7 +338,7 @@ onMounted(() => {
     renderer.setClearColor(0x000000, 0)
     renderer.outputColorSpace = THREE.SRGBColorSpace
     renderer.toneMapping = THREE.ACESFilmicToneMapping
-    renderer.toneMappingExposure = BASE_EXPOSURE
+    renderer.toneMappingExposure = volumeExposure(1)
   } catch (err) {
     console.error('[PetStage] WebGL 初始化失败', err)
     failed.value = true
@@ -346,25 +346,8 @@ onMounted(() => {
   }
   scene = new THREE.Scene()
   camera = new THREE.PerspectiveCamera(CAMERA_FOV, 1, 0.01, 100)
-  const pmrem = new THREE.PMREMGenerator(renderer)
-  const room = new RoomEnvironment()
-  envRT = pmrem.fromScene(room, 0.04)
-  scene.environment = envRT.texture
-  scene.environmentIntensity = ENV_INTENSITY
-  room.dispose()
-  pmrem.dispose()
-  const ambient = new THREE.AmbientLight(0xffffff, AMBIENT_BASE)
-  scene.add(ambient)
-  scene.add(new THREE.HemisphereLight(0xf2f7ff, 0x9db786, 0.48))
-  const key = new THREE.DirectionalLight(0xfff3e2, 2.35)
-  key.position.set(-1.4, 1.9, 2.6)
-  scene.add(key)
-  const rim = new THREE.DirectionalLight(0xd6e9ff, 1.45)
-  rim.position.set(1.6, 1.0, -2.2)
-  scene.add(rim)
-  const fill = new THREE.DirectionalLight(0xdfe9ff, 0.36)
-  fill.position.set(1.8, -0.2, 1.2)
-  scene.add(fill)
+  const lighting = applyVolumeLighting(scene, renderer)
+  envRT = lighting.envRT
 
   resize()
   rebuildNode()

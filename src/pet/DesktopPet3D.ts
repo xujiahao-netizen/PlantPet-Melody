@@ -8,13 +8,16 @@
 
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import type { PetSpecies } from './PetRenderer'
 import type { PlantDrawInfo } from './PetRenderer'
 import { createStageRig, type StageRig } from './plant/stageRig'
 import { computeOrganPose } from './plant/rigModel'
 import type { PerchPose } from '../desktopPet/iconPerch'
 import { turnScale, clamp } from './motion'
+import {
+  BASE_PITCH, BASE_YAW, VOLUME_NORMAL_SCALE, applyVolumeLighting,
+  volumeAmbient, volumeEnv, volumeExposure
+} from './volumeLook'
 
 const MODEL_FILE: Record<PetSpecies, string> = {
   leaf: 'leaf3d.glb',  flower: 'sunflower.glb',
@@ -26,10 +29,7 @@ const MODEL_FILE: Record<PetSpecies, string> = {
   cactus: 'cactus.glb'
 }
 
-/** 立体感打光（与花园 / 主舞台同一套）：低环境光 + 暖主光 + 冷轮廓光 + 环境反射 */
-const BASE_EXPOSURE = 1.26
-const AMBIENT_BASE = 0.52
-const ENV_INTENSITY = 0.42
+/** 轻透视相机 + 统一立体塑形打光（花园 / 主舞台 / 桌面漫游一致） */
 const CAMERA_FOV = 34
 
 export interface DeskPetDraw {  id: string
@@ -95,34 +95,15 @@ export class DesktopPet3D {
     this.renderer.setClearColor(0x000000, 0)
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
-    // 基础曝光：比旧版（0.98）略亮，配合 setBrightness 的亮度系数一起生效
-    this.renderer.toneMappingExposure = BASE_EXPOSURE
+    this.renderer.toneMappingExposure = volumeExposure(1)
 
     // 轻透视相机：z=0 平面像素坐标与原正交相机一致，手办自身厚度带出近大远小
     this.camera = new THREE.PerspectiveCamera(CAMERA_FOV, width / height, 1, 12000)
     this.updateCamera()
 
-    const pmrem = new THREE.PMREMGenerator(this.renderer)
-    const room = new RoomEnvironment()
-    this.envRT = pmrem.fromScene(room, 0.04)
-    this.scene.environment = this.envRT.texture
-    this.scene.environmentIntensity = ENV_INTENSITY
-    room.dispose()
-    pmrem.dispose()
-
-    this.ambient = new THREE.AmbientLight(0xffffff, AMBIENT_BASE)
-    this.scene.add(this.ambient)
-    const hemi = new THREE.HemisphereLight(0xf2f7ff, 0x9db786, 0.48)
-    this.scene.add(hemi)
-    const key = new THREE.DirectionalLight(0xfff3e2, 2.35)
-    key.position.set(-1.4, 1.9, 2.6)
-    this.scene.add(key)
-    const rim = new THREE.DirectionalLight(0xd6e9ff, 1.45)
-    rim.position.set(1.6, 1.0, -2.2)
-    this.scene.add(rim)
-    const fill = new THREE.DirectionalLight(0xdfe9ff, 0.36)
-    fill.position.set(1.8, -0.2, 1.2)
-    this.scene.add(fill)
+    const lighting = applyVolumeLighting(this.scene, this.renderer)
+    this.ambient = lighting.ambient
+    this.envRT = lighting.envRT
 
     const inElectron = typeof window !== 'undefined' && !!(window as unknown as { plantPet?: unknown }).plantPet
     if (inElectron) {
@@ -158,9 +139,9 @@ export class DesktopPet3D {
   setBrightness(v: number): void {
     const b = Math.min(1.9, Math.max(0.55, Number.isFinite(v) ? v : 1))
     this.brightness = b
-    this.renderer.toneMappingExposure = BASE_EXPOSURE * b
-    this.ambient.intensity = AMBIENT_BASE * (0.7 + 0.3 * b)
-    this.scene.environmentIntensity = ENV_INTENSITY * (0.75 + 0.25 * b)
+    this.renderer.toneMappingExposure = volumeExposure(b)
+    this.ambient.intensity = volumeAmbient(b)
+    this.scene.environmentIntensity = volumeEnv(b)
   }
 
   getBrightness(): number {
@@ -197,7 +178,7 @@ export class DesktopPet3D {
               m.emissive.set('#000000')
               m.emissiveIntensity = 0
             }
-            if (m.normalMap && m.normalScale) m.normalScale.set(1.35, 1.35)
+            if (m.normalMap && m.normalScale) m.normalScale.set(VOLUME_NORMAL_SCALE, VOLUME_NORMAL_SCALE)
             m.needsUpdate = true
             const maxAniso = this.renderer.capabilities.getMaxAnisotropy()
             const anyM = m as unknown as Record<string, THREE.Texture | undefined>
@@ -282,8 +263,9 @@ export class DesktopPet3D {
   private addContactShadow(node: THREE.Group): void {
     const mat = new THREE.MeshBasicMaterial({ map: this.getShadowTex(), transparent: true, depthWrite: false })
     const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat)
-    shadow.position.set(0, 0.015, -0.03)
-    shadow.scale.set(0.62, 0.15, 1)
+    // 投影略向右后偏，与左上斜侧主光一致，加强"落在地面上"的空间感
+    shadow.position.set(0.04, 0.015, -0.045)
+    shadow.scale.set(0.62, 0.16, 1)
     shadow.renderOrder = -1
     node.add(shadow)
     node.userData.shadow = shadow
@@ -340,8 +322,9 @@ export class DesktopPet3D {
       node.scale.set(sx, sy, d.modelH * k)
       // 倾斜也随朝向连续过零，避免转向中点 tilt 符号瞬跳
       node.rotation.z = -d.tilt * f + (pose?.rotZ ?? 0)
-      // 转向时绕 y 平滑回正，正立时维持原 0.16 弧度浮雕角（外观不变）
-      node.rotation.y = f * 0.16
+      // 基础 3/4 展示角 + 连续转向，让真实厚度与侧面轮廓可见
+      node.rotation.y = f * BASE_YAW
+      node.rotation.x = BASE_PITCH
       const shadow = node.userData.shadow as THREE.Mesh | undefined
       if (shadow) {
         shadow.visible = pose?.shadow !== false

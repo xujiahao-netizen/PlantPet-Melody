@@ -1,0 +1,74 @@
+/**
+ * 统一三处 3D 舞台（花园 / 单宠 / 桌面漫游 / 主窗口小舞台）的立体塑形参数。
+ *
+ * 纸片感的根因不是模型没有厚度（8 只 GLB 深度/宽度 0.58~0.99），而是
+ * 正面死视角 + 过强平铺环境光把受光面/背光面压成同一亮度。
+ * 这里用「低平光 + 斜侧主光 + 背后冷轮廓光 + 轻 3/4 展示角」把真实体积显出来，
+ * 不改动贴图与配色，只改变明暗分布与观察角度。
+ */
+import * as THREE from 'three'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
+
+/** 基础曝光保持原有明亮度，靠降低平光/提高方向光来拉开明暗层次 */
+export const VOLUME_EXPOSURE = 1.32
+export const VOLUME_AMBIENT = 0.15
+export const VOLUME_ENV = 0.25
+export const VOLUME_HEMI = 0.28
+export const VOLUME_KEY = 3.45
+export const VOLUME_RIM = 2.35
+export const VOLUME_FILL = 0.20
+export const VOLUME_NORMAL_SCALE = 1.95
+
+/** 基础展示角：约 16° 侧转 + 3° 俯视，让厚度、侧脸与结构层次可见 */
+export const BASE_YAW = 0.28
+export const BASE_PITCH = -0.055
+
+export interface VolumeLighting {
+  ambient: THREE.AmbientLight
+  envRT: THREE.WebGLRenderTarget
+}
+
+/** 按亮度滑块系数同步曝光 / 环境光 / 环境反射（保持原有 0.55~1.9 语义） */
+export function volumeExposure(brightness: number): number {
+  return VOLUME_EXPOSURE * brightness
+}
+
+export function volumeAmbient(brightness: number): number {
+  return VOLUME_AMBIENT * (0.7 + 0.3 * brightness)
+}
+
+export function volumeEnv(brightness: number): number {
+  return VOLUME_ENV * (0.75 + 0.25 * brightness)
+}
+
+export function applyVolumeLighting(scene: THREE.Scene, renderer: THREE.WebGLRenderer): VolumeLighting {
+  const pmrem = new THREE.PMREMGenerator(renderer)
+  const room = new RoomEnvironment()
+  const envRT = pmrem.fromScene(room, 0.04)
+  scene.environment = envRT.texture
+  scene.environmentIntensity = VOLUME_ENV
+  room.dispose()
+  pmrem.dispose()
+
+  const ambient = new THREE.AmbientLight(0xffffff, VOLUME_AMBIENT)
+  scene.add(ambient)
+  // 上冷下暖的柔和天光，托住暗部而不把它压平
+  scene.add(new THREE.HemisphereLight(0xf2f7ff, 0xb4c89b, VOLUME_HEMI))
+
+  // 主光从左上方斜侧打入，形成清晰的亮面/暗面过渡
+  const key = new THREE.DirectionalLight(0xfff3e2, VOLUME_KEY)
+  key.position.set(-2.4, 2.6, 1.4)
+  scene.add(key)
+
+  // 背后右侧的冷轮廓光，把花瓣/叶缘/发梢从背景与暗面中勾出来
+  const rim = new THREE.DirectionalLight(0xd6e9ff, VOLUME_RIM)
+  rim.position.set(1.8, 1.2, -2.4)
+  scene.add(rim)
+
+  // 低强度补光，只避免右侧死黑，不抹平主光塑形
+  const fill = new THREE.DirectionalLight(0xe4efff, VOLUME_FILL)
+  fill.position.set(2.2, -0.4, 0.9)
+  scene.add(fill)
+
+  return { ambient, envRT }
+}
