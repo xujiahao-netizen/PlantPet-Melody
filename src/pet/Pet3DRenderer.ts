@@ -16,8 +16,8 @@ import type { PetDraw, GardenEnv, PetSpecies } from './PetRenderer'
 import { createStageRig, type StageRig } from './plant/stageRig'
 import { computeOrganPose } from './plant/rigModel'
 import {
-  BASE_PITCH, BASE_YAW, VOLUME_NORMAL_SCALE, applyVolumeLighting,
-  volumeAmbient, volumeEnv, volumeExposure
+  BASE_PITCH, BASE_YAW, VOLUME_NORMAL_SCALE, applyVolumeLighting, fitKeyShadow,
+  tickShadowMap, type ShadowClock, volumeAmbient, volumeEnv, volumeExposure
 } from './volumeLook'
 
 /** 物种 → GLB 文件名（public/models 下） */
@@ -100,6 +100,8 @@ export class Pet3DRenderer {
   /** 模型亮度系数（0.55 ~ 1.9，1 = 默认；见 setBrightness / src/pet/brightness.ts） */
   private brightness = 1
   private ambient!: THREE.AmbientLight
+  private keyLight!: THREE.DirectionalLight
+  private shadowClock: ShadowClock = { last: 0, group: 0 }
 
   /** 8 个物种模板（异步加载），已归一化：脚底 y=0、高度=1 */
   private templates = new Map<PetSpecies, Template>()
@@ -149,6 +151,7 @@ export class Pet3DRenderer {
 
     const lighting = applyVolumeLighting(this.scene, this.renderer)
     this.ambient = lighting.ambient
+    this.keyLight = lighting.key
     this.envRT = lighting.envRT
 
     // Electron 环境走自定义 petmodel:// 协议（dev/打包统一）；
@@ -398,8 +401,9 @@ export class Pet3DRenderer {
         root.traverse((o) => {
           const mesh = o as THREE.Mesh
           if (mesh.isMesh) {
-            mesh.castShadow = false
-            mesh.receiveShadow = false
+            // 真实自阴影：凸显头颈/躯干/四肢/裙摆等前后遮挡与形体转折
+            mesh.castShadow = true
+            mesh.receiveShadow = true
             const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
             for (const mat of mats) {
               const m = mat as THREE.MeshStandardMaterial
@@ -656,8 +660,34 @@ export class Pet3DRenderer {
     return tex
   }
 
+  /** 阴影相机贴合当前可见宠物，保证自阴影在花园/单宠两种尺度下都清晰 */
+  private syncShadow(pets: PetDraw[]): void {
+    if (!pets.length || !this.keyLight) return
+    const isSolo = this.w < 400
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
+    for (const pet of pets) {
+      const k = Math.max(0, Math.min(1, (pet.scale - SCALE_MIN) / (SCALE_MAX - SCALE_MIN)))
+      const modelH = isSolo ? this.h * 0.68 : BASE_HEIGHT * (SIZE_LOW + (SIZE_HIGH - SIZE_LOW) * k)
+      const top = (this.h + 20) - (pet.y - pet.lift)
+      minX = Math.min(minX, pet.x - modelH * 0.5); maxX = Math.max(maxX, pet.x + modelH * 0.5)
+      minY = Math.min(minY, top - modelH); maxY = Math.max(maxY, top)
+    }
+    fitKeyShadow(this.keyLight, minX, maxX, minY, maxY, 90, 130)
+  }
+
+  /** 把 8 只宠物分两组轮换投影，单次阴影深度图只算一半顶点 */
+  private applyShadowGroup(group: number): void {
+    let i = 0
+    for (const node of this.nodes.values()) {
+      const root = node.userData.clone as THREE.Object3D | undefined
+      const on = (i++ % 2) === group
+      root?.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.castShadow = on })
+    }
+  }
+
   /** 画整个花园（透明背景，只画宠物；粒子由 pet.ts 用原 2D canvas 叠加） */
   draw(pets: PetDraw[], env: GardenEnv): void {
+    this.syncShadow(pets)
     const alive = new Set(pets.map((p) => p.def.id))
     for (const [id, node] of this.nodes) {
       if (!alive.has(id)) {
@@ -667,17 +697,20 @@ export class Pet3DRenderer {
       }
     }
     for (const pet of pets) this.applyNode(pet, env)
+    tickShadowMap(this.renderer, this.shadowClock, env.time * 1000, (g) => this.applyShadowGroup(g))
     this.renderer.render(this.scene, this.camera)
   }
 
   /** 单宠小窗：透明背景只画一只 */
   drawSolo(pet: PetDraw, env: GardenEnv): void {
+    this.syncShadow([pet])
     for (const [id, node] of this.nodes) {
       if (id !== pet.def.id) this.disposeRig(id)
       this.scene.remove(node)
       this.nodes.delete(id)
     }
     this.applyNode(pet, env)
+    tickShadowMap(this.renderer, this.shadowClock, env.time * 1000, (g) => this.applyShadowGroup(g))
     this.renderer.render(this.scene, this.camera)
   }
 }

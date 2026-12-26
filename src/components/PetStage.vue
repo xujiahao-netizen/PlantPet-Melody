@@ -16,7 +16,7 @@ import { computeOrganPose } from '../pet/plant/rigModel'
 import { createStageRig, type StageRig } from '../pet/plant/stageRig'
 import type { PetId, ReactionKind, Stats } from '../pet/plant/core/types'
 import {
-  BASE_PITCH, BASE_YAW, VOLUME_NORMAL_SCALE, applyVolumeLighting, volumeExposure
+  BASE_PITCH, BASE_YAW, VOLUME_NORMAL_SCALE, applyVolumeLighting, fitKeyShadow, tickShadowMap, volumeExposure
 } from '../pet/volumeLook'
 
 const props = defineProps<{
@@ -55,6 +55,8 @@ let renderer: THREE.WebGLRenderer | null = null
 let scene: THREE.Scene | null = null
 let camera: THREE.PerspectiveCamera | null = null
 let envRT: THREE.WebGLRenderTarget | null = null
+let keyLight: THREE.DirectionalLight | null = null
+const shadowClock = { last: 0, group: 0 }
 let node: THREE.Group | null = null
 let rig: StageRig | null = null
 let shadowTex: THREE.CanvasTexture | null = null
@@ -96,6 +98,9 @@ function requestTemplate(sp: PetSpecies): void {
       root.traverse((o) => {
         const mesh = o as THREE.Mesh
         if (!mesh.isMesh) return
+        // 自阴影凸显既有头颈/躯干/四肢/裙摆的前后遮挡与形体转折
+        mesh.castShadow = true
+        mesh.receiveShadow = true
         const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
         for (const mat of mats) {
           const m = mat as THREE.MeshStandardMaterial
@@ -309,6 +314,8 @@ function frame(now: number): void {
       rig.update(pose, kind, p, t, PETS[props.petId], faceVisible)
     }
   }
+  tickShadowMap(renderer, shadowClock, now, () => {})
+  if (keyLight) fitKeyShadow(keyLight, -1.1, 1.1, -0.3, 1.2, 0.45, 1.0)
   renderer.render(scene, camera)
   if (barEl.value) barEl.value.style.width = currentReact ? `${Math.round(Math.max(0, Math.min(1, p)) * 100)}%` : '0%'
 }
@@ -347,6 +354,7 @@ onMounted(() => {
   scene = new THREE.Scene()
   camera = new THREE.PerspectiveCamera(CAMERA_FOV, 1, 0.01, 100)
   const lighting = applyVolumeLighting(scene, renderer)
+  keyLight = lighting.key
   envRT = lighting.envRT
 
   resize()

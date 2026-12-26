@@ -15,8 +15,8 @@ import { computeOrganPose } from './plant/rigModel'
 import type { PerchPose } from '../desktopPet/iconPerch'
 import { turnScale, clamp } from './motion'
 import {
-  BASE_PITCH, BASE_YAW, VOLUME_NORMAL_SCALE, applyVolumeLighting,
-  volumeAmbient, volumeEnv, volumeExposure
+  BASE_PITCH, BASE_YAW, VOLUME_NORMAL_SCALE, applyVolumeLighting, fitKeyShadow,
+  tickShadowMap, type ShadowClock, volumeAmbient, volumeEnv, volumeExposure
 } from './volumeLook'
 
 const MODEL_FILE: Record<PetSpecies, string> = {
@@ -73,6 +73,8 @@ export class DesktopPet3D {
   private w: number
   private h: number
   private ambient!: THREE.AmbientLight
+  private keyLight!: THREE.DirectionalLight
+  private shadowClock: ShadowClock = { last: 0, group: 0 }
   /** 模型亮度系数：0.55 ~ 1.9，1 = 默认（见 setBrightness / src/pet/brightness.ts） */
   private brightness = 1
   /** 模型全部就绪后回调（用于截图/自检） */
@@ -103,6 +105,7 @@ export class DesktopPet3D {
 
     const lighting = applyVolumeLighting(this.scene, this.renderer)
     this.ambient = lighting.ambient
+    this.keyLight = lighting.key
     this.envRT = lighting.envRT
 
     const inElectron = typeof window !== 'undefined' && !!(window as unknown as { plantPet?: unknown }).plantPet
@@ -169,8 +172,9 @@ export class DesktopPet3D {
         root.traverse((o) => {
           const mesh = o as THREE.Mesh
           if (!mesh.isMesh) return
-          mesh.castShadow = false
-          mesh.receiveShadow = false
+          // 真实自阴影：头发/手臂/裙摆等前后结构互相投影，强化遮挡与厚度
+          mesh.castShadow = true
+          mesh.receiveShadow = true
           const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
           for (const mat of mats) {
             const m = mat as THREE.MeshStandardMaterial
@@ -229,6 +233,7 @@ export class DesktopPet3D {
       const tpl = this.templates.get(draw.species)
       if (tpl) {
         const clone = tpl.scene.clone(true)
+        clone.userData.isModelRoot = true
         node.add(clone)
         this.addContactShadow(node)
         node.userData.ready = true
@@ -297,6 +302,17 @@ export class DesktopPet3D {
   }
 
   render(list: DeskPetDraw[]): void {
+    // 阴影相机贴合当前可见宠物区域，保证 1024 阴影贴图下的自阴影足够细腻
+    if (list.length && this.keyLight) {
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
+      for (const d of list) {
+        const top = this.h - (d.y - d.lift)
+        const halfW = d.modelH * 0.5
+        minX = Math.min(minX, d.x - halfW); maxX = Math.max(maxX, d.x + halfW)
+        minY = Math.min(minY, top - d.modelH); maxY = Math.max(maxY, top)
+      }
+      fitKeyShadow(this.keyLight, minX, maxX, minY, maxY, 70, 90)
+    }
     const alive = new Set(list.map((p) => p.id))
     for (const [id, node] of this.nodes) {
       if (!alive.has(id)) {
@@ -338,6 +354,14 @@ export class DesktopPet3D {
         }
       }
     }
+    tickShadowMap(this.renderer, this.shadowClock, time * 1000, (group) => {
+      let i = 0
+      for (const node of this.nodes.values()) {
+        const root = node.userData.isModelRoot ? node : node.children.find((c) => c.userData.isModelRoot)
+        const on = (i++ % 2) === group
+        root?.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.castShadow = on })
+      }
+    })
     this.renderer.render(this.scene, this.camera)
   }
 
