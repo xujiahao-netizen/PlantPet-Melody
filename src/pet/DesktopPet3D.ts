@@ -8,6 +8,7 @@
 
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import type { PetSpecies } from './PetRenderer'
 import type { PlantDrawInfo } from './PetRenderer'
 import { createStageRig, type StageRig } from './plant/stageRig'
@@ -23,9 +24,11 @@ const MODEL_FILE: Record<PetSpecies, string> = {
   cactus: 'cactus.glb'
 }
 
-/** 默认亮度（系数 1.0）下的曝光与环境光；比旧版 0.98 / 1.55 略亮 */
-const BASE_EXPOSURE = 1.16
-const AMBIENT_BASE = 1.74
+/** 立体感打光（与花园 / 主舞台同一套）：低环境光 + 暖主光 + 冷轮廓光 + 环境反射 */
+const BASE_EXPOSURE = 1.26
+const AMBIENT_BASE = 0.52
+const ENV_INTENSITY = 0.42
+const CAMERA_FOV = 34
 
 export interface DeskPetDraw {  id: string
   species: PetSpecies
@@ -53,7 +56,8 @@ interface Template {
 export class DesktopPet3D {
   private renderer: THREE.WebGLRenderer
   private scene = new THREE.Scene()
-  private camera: THREE.OrthographicCamera
+  private camera: THREE.PerspectiveCamera
+  private envRT: THREE.WebGLRenderTarget | null = null
   private loader = new GLTFLoader()
   private templates = new Map<PetSpecies, Template>()
   private loading = new Set<PetSpecies>()
@@ -88,16 +92,30 @@ export class DesktopPet3D {
     // 基础曝光：比旧版（0.98）略亮，配合 setBrightness 的亮度系数一起生效
     this.renderer.toneMappingExposure = BASE_EXPOSURE
 
-    this.camera = new THREE.OrthographicCamera(0, width, height, 0, -1000, 1000)
-    this.camera.position.z = 10
+    // 轻透视相机：z=0 平面像素坐标与原正交相机一致，手办自身厚度带出近大远小
+    this.camera = new THREE.PerspectiveCamera(CAMERA_FOV, width / height, 1, 12000)
+    this.updateCamera()
+
+    const pmrem = new THREE.PMREMGenerator(this.renderer)
+    const room = new RoomEnvironment()
+    this.envRT = pmrem.fromScene(room, 0.04)
+    this.scene.environment = this.envRT.texture
+    this.scene.environmentIntensity = ENV_INTENSITY
+    room.dispose()
+    pmrem.dispose()
 
     this.ambient = new THREE.AmbientLight(0xffffff, AMBIENT_BASE)
     this.scene.add(this.ambient)
-    const key = new THREE.DirectionalLight(0xffffff, 0.9)
-    key.position.set(-1, 1.4, 2.2)
+    const hemi = new THREE.HemisphereLight(0xf2f7ff, 0x9db786, 0.48)
+    this.scene.add(hemi)
+    const key = new THREE.DirectionalLight(0xfff3e2, 2.35)
+    key.position.set(-1.4, 1.9, 2.6)
     this.scene.add(key)
-    const fill = new THREE.DirectionalLight(0xdfe9ff, 0.34)
-    fill.position.set(1.6, 0.4, 1.2)
+    const rim = new THREE.DirectionalLight(0xd6e9ff, 1.45)
+    rim.position.set(1.6, 1.0, -2.2)
+    this.scene.add(rim)
+    const fill = new THREE.DirectionalLight(0xdfe9ff, 0.36)
+    fill.position.set(1.8, -0.2, 1.2)
     this.scene.add(fill)
 
     const inElectron = typeof window !== 'undefined' && !!(window as unknown as { plantPet?: unknown }).plantPet
@@ -111,13 +129,19 @@ export class DesktopPet3D {
     for (const sp of Object.keys(MODEL_FILE) as PetSpecies[]) this.ensureTemplate(sp)
   }
 
-  resize(width: number, height: number): void {    this.w = Math.max(1, Math.round(width))
-    this.h = Math.max(1, Math.round(height))
-    this.camera.left = 0
-    this.camera.right = this.w
-    this.camera.top = this.h
-    this.camera.bottom = 0
+  private updateCamera(): void {
+    const halfH = this.h / 2
+    const dist = halfH / Math.tan((CAMERA_FOV * Math.PI) / 360)
+    this.camera.aspect = this.w / this.h
+    this.camera.position.set(this.w / 2, this.h / 2, dist)
+    this.camera.lookAt(this.w / 2, this.h / 2, 0)
     this.camera.updateProjectionMatrix()
+  }
+
+  resize(width: number, height: number): void {
+    this.w = Math.max(1, Math.round(width))
+    this.h = Math.max(1, Math.round(height))
+    this.updateCamera()
     this.renderer.setSize(this.w, this.h, false)
   }
 
@@ -130,6 +154,7 @@ export class DesktopPet3D {
     this.brightness = b
     this.renderer.toneMappingExposure = BASE_EXPOSURE * b
     this.ambient.intensity = AMBIENT_BASE * (0.7 + 0.3 * b)
+    this.scene.environmentIntensity = ENV_INTENSITY * (0.75 + 0.25 * b)
   }
 
   getBrightness(): number {
@@ -166,6 +191,7 @@ export class DesktopPet3D {
               m.emissive.set('#000000')
               m.emissiveIntensity = 0
             }
+            if (m.normalMap && m.normalScale) m.normalScale.set(1.35, 1.35)
             m.needsUpdate = true
             const maxAniso = this.renderer.capabilities.getMaxAnisotropy()
             const anyM = m as unknown as Record<string, THREE.Texture | undefined>
@@ -317,6 +343,7 @@ export class DesktopPet3D {
 
   dispose(): void {
     for (const id of [...this.rigs.keys()]) this.disposeRig(id)
+    this.envRT?.dispose()
     this.renderer.dispose()
   }
 }

@@ -11,6 +11,7 @@
  */
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import type { PetConfig } from '../../shared/types'
 import type { PetDraw, GardenEnv, PetSpecies } from './PetRenderer'
 import { createStageRig, type StageRig } from './plant/stageRig'
@@ -38,9 +39,15 @@ const SCALE_MIN = 0.62
 const SCALE_MAX = 1.36
 const SIZE_LOW = 0.9
 const SIZE_HIGH = 1.1
-/** 花园默认亮度（系数 1.0）下的曝光与环境光；比旧版 0.95 / 1.5 略亮，可经 setBrightness 调节 */
-const GARDEN_BASE_EXPOSURE = 1.1
-const GARDEN_AMBIENT_BASE = 1.68
+/**
+ * 立体感打光：降低大平光式环境光，改用暖主光 + 冷轮廓光 + 半球天光 + 室内环境反射，
+ * 让手办的体块、法线凹凸与边缘高光都读得出来（不再是一张平涂贴纸）。
+ * 亮度滑块仍按同一系数缩放曝光/环境光/环境反射。
+ */
+const GARDEN_BASE_EXPOSURE = 1.26
+const GARDEN_AMBIENT_BASE = 0.52
+const GARDEN_ENV_INTENSITY = 0.42
+const CAMERA_FOV = 26
 
 /** 待机动作：没人动它们时轮流摆出的"无聊小动作" */
 type IdleKind = 'rest' | 'tilt' | 'look' | 'hop' | 'sway' | 'stretch' | 'doze'
@@ -62,7 +69,8 @@ interface Template {
 export class Pet3DRenderer {
   private renderer: THREE.WebGLRenderer
   private scene = new THREE.Scene()
-  private camera: THREE.OrthographicCamera
+  private camera: THREE.PerspectiveCamera
+  private envRT: THREE.WebGLRenderTarget | null = null
   private loader = new GLTFLoader()
   private cfg: PetConfig
   private w: number
@@ -109,20 +117,37 @@ export class Pet3DRenderer {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = GARDEN_BASE_EXPOSURE
 
-    // 正交相机：left=0,right=w,top=h,bottom=0 → 世界坐标 x 向右、y 向上（three 惯例）
-    // 2D 屏幕坐标 (x, y) 在映射到世界时取 worldY = h - y，避免用负缩放翻转法线。
-    // 模型放大后左右两端会被裁切，给相机留出边距（左/右各扩 60px）。
-    this.camera = new THREE.OrthographicCamera(-60, width + 60, height + 20, -20, -1000, 1000)
-    this.camera.position.z = 10
+    // 轻透视相机：z=0 平面与原来的正交像素坐标系严格对齐（x 向右、y 向上），
+    // 但手办自身的前后厚度会出现近大远小的视差，转头/摆臂时立体感明显更强。
+    const halfW = width / 2 + 60
+    const halfH = height / 2 + 20
+    const dist = halfH / Math.tan((CAMERA_FOV * Math.PI) / 360)
+    this.camera = new THREE.PerspectiveCamera(CAMERA_FOV, halfW / halfH, 1, 8000)
+    this.camera.position.set(width / 2, height / 2, dist)
+    this.camera.lookAt(width / 2, height / 2, 0)
 
-    // 柔和环境光 + 主光，降低过曝（贴图本身是亮色水彩，光太强会发白）
+    // 室内环境反射（只影响 PBR 材质，不画背景）：给光滑/金属部位真实的明暗过渡
+    const pmrem = new THREE.PMREMGenerator(this.renderer)
+    const room = new RoomEnvironment()
+    this.envRT = pmrem.fromScene(room, 0.04)
+    this.scene.environment = this.envRT.texture
+    this.scene.environmentIntensity = GARDEN_ENV_INTENSITY
+    room.dispose()
+    pmrem.dispose()
+
+    // 暖主光塑形 + 冷轮廓光提亮边缘 + 半球天光补柔和的上下色差
     this.ambient = new THREE.AmbientLight(0xffffff, GARDEN_AMBIENT_BASE)
     this.scene.add(this.ambient)
-    const key = new THREE.DirectionalLight(0xffffff, 0.88)
-    key.position.set(-1, 1.4, 2.2)
+    const hemi = new THREE.HemisphereLight(0xf2f7ff, 0x9db786, 0.48)
+    this.scene.add(hemi)
+    const key = new THREE.DirectionalLight(0xfff3e2, 2.35)
+    key.position.set(-1.4, 1.9, 2.6)
     this.scene.add(key)
-    const fill = new THREE.DirectionalLight(0xdfe9ff, 0.32)
-    fill.position.set(1.6, 0.4, 1.2)
+    const rim = new THREE.DirectionalLight(0xd6e9ff, 1.45)
+    rim.position.set(1.6, 1.0, -2.2)
+    this.scene.add(rim)
+    const fill = new THREE.DirectionalLight(0xdfe9ff, 0.36)
+    fill.position.set(1.8, -0.2, 1.2)
     this.scene.add(fill)
 
     // Electron 环境走自定义 petmodel:// 协议（dev/打包统一）；
@@ -155,6 +180,7 @@ export class Pet3DRenderer {
     this.brightness = b
     this.renderer.toneMappingExposure = GARDEN_BASE_EXPOSURE * b
     if (this.ambient) this.ambient.intensity = GARDEN_AMBIENT_BASE * (0.7 + 0.3 * b)
+    this.scene.environmentIntensity = GARDEN_ENV_INTENSITY * (0.75 + 0.25 * b)
   }
 
   getBrightness(): number {
@@ -381,6 +407,8 @@ export class Pet3DRenderer {
                 m.emissiveIntensity = 0
               }
               m.needsUpdate = true
+              // 法线贴图加强一点，让布料/叶片/果实表面的起伏在侧光下更立体
+              if (m.normalMap && m.normalScale) m.normalScale.set(1.35, 1.35)
               // 缩小显示仍要精致：贴图开各向异性过滤 + 三线性 mipmap，避免小尺寸发糊
               const maxAniso = this.renderer.capabilities.getMaxAnisotropy()
               const anyM = m as unknown as Record<string, THREE.Texture | undefined>

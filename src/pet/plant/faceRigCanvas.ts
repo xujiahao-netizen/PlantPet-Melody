@@ -11,11 +11,12 @@ import { FACE_LAYERS, IDLE_FACE, clamp01, type FaceBrowStyle, type FaceLayerSpec
 export const FACE_CANVAS_W = 512
 export const FACE_CANVAS_H = 384
 
-const EYE_L = 160
-const EYE_R = 352
-const EYE_Y = 154
-const MOUTH_Y = 234
-const BROW_Y = 78
+// 眼睛比原版收小约 28%，留出更多脸颊与五官空间；眉毛贴近眼睛，配合轻微视线游移显得更灵动
+const EYE_L = 170
+const EYE_R = 342
+const EYE_Y = 158
+const MOUTH_Y = 232
+const BROW_Y = 90
 
 const INK = '#3c2a27'
 /** 与肤色软垫一致的覆盖肤色：眼睑 / 皮肤遮罩都用它，避免在模型脸上出现色块 */
@@ -38,12 +39,12 @@ function eyePath(ctx: CanvasRenderingContext2D, cx: number, cy: number, rx: numb
 function drawBrow(ctx: CanvasRenderingContext2D, cx: number, style: FaceBrowStyle, side: -1 | 1, color: string): void {
   // xOuter 是靠近太阳穴的一端，xInner 是靠近鼻梁的一端；y 向下为正。
   // 生气：内端压低（+）、外端抬高（-）；担忧：内端抬高（-）、外端下垂（+）。
-  const xOuter = side === -1 ? cx - 52 : cx + 52
-  const xInner = side === -1 ? cx + 52 : cx - 52
+  const xOuter = side === -1 ? cx - 40 : cx + 40
+  const xInner = side === -1 ? cx + 40 : cx - 40
   let outerD = 0
   let innerD = 0
   let arch = 0
-  let width = 11
+  let width = 8
   switch (style) {
     case 'angry':
       outerD = -8
@@ -68,14 +69,14 @@ function drawBrow(ctx: CanvasRenderingContext2D, cx: number, style: FaceBrowStyl
     case 'soft':
       outerD = 2
       innerD = 2
-      arch = -12
-      width = 9
+      arch = -9
+      width = 7
       break
     default:
       outerD = 0
       innerD = 0
       arch = 0
-      width = 9
+      width = 7
       break
   }
   ctx.save()
@@ -115,27 +116,27 @@ function drawEye(ctx: CanvasRenderingContext2D, o: EyeDrawOpts): void {
     // 闭眼：happy 是向上弯的笑眼，其余是柔和下垂的闭眼弧线
     ctx.save()
     ctx.strokeStyle = lashColor
-    ctx.lineWidth = 12
+    ctx.lineWidth = 8.5
     ctx.lineCap = 'round'
     ctx.beginPath()
     if (o.style === 'happy' || (o.style === 'wink' && o.wink && side === -1)) {
-      ctx.moveTo(cx - rx, cy + 8)
-      ctx.quadraticCurveTo(cx, cy - ry * 0.78, cx + rx, cy + 8)
+      ctx.moveTo(cx - rx, cy + 6)
+      ctx.quadraticCurveTo(cx, cy - ry * 0.72, cx + rx, cy + 6)
     } else if (o.style === 'tired') {
-      ctx.moveTo(cx - rx, cy - 4)
-      ctx.quadraticCurveTo(cx, cy + ry * 0.34, cx + rx, cy - 4)
-      ctx.lineWidth = 10
+      ctx.moveTo(cx - rx, cy - 3)
+      ctx.quadraticCurveTo(cx, cy + ry * 0.3, cx + rx, cy - 3)
+      ctx.lineWidth = 7
     } else {
       ctx.moveTo(cx - rx, cy - 2)
-      ctx.quadraticCurveTo(cx, cy + ry * 0.72, cx + rx, cy - 2)
+      ctx.quadraticCurveTo(cx, cy + ry * 0.66, cx + rx, cy - 2)
     }
     ctx.stroke()
     // 下睫毛小勾
-    ctx.lineWidth = 4
+    ctx.lineWidth = 3
     ctx.globalAlpha = 0.55
     ctx.beginPath()
-    ctx.moveTo(cx + side * rx * 0.62, cy + 16)
-    ctx.lineTo(cx + side * rx * 0.88, cy + 26)
+    ctx.moveTo(cx + side * rx * 0.62, cy + 12)
+    ctx.lineTo(cx + side * rx * 0.88, cy + 19)
     ctx.stroke()
     ctx.restore()
     return
@@ -144,10 +145,13 @@ function drawEye(ctx: CanvasRenderingContext2D, o: EyeDrawOpts): void {
   // 各表情下的眼型与视线
   let rxNow = rx
   let ryNow = ry
-  let irisR = 37
-  let irisX = cx
-  let irisY = cy + 4
-  let lidY = cy - ry - 20
+  let irisR = 26
+  // 待机时眼球极轻微地左右游移 + 上下微动，让眼神有「活人感」，不做大幅乱转
+  const gazeX = Math.sin(o.time * 0.85 + side * 0.4) * 2.2
+  const gazeY = Math.cos(o.time * 0.62) * 1.3
+  let irisX = cx + gazeX
+  let irisY = cy + 3 + gazeY
+  let lidY = cy - ry - 16
   let lidSlant = 0
   let lowerLid = false
 
@@ -162,7 +166,7 @@ function drawEye(ctx: CanvasRenderingContext2D, o: EyeDrawOpts): void {
       ryNow = ry * 0.9
       lidY = cy - ry * 0.05
       lowerLid = true
-      irisY = cy + 8
+      irisY = cy + 6
       break
     case 'roll': {
       // 翻白眼三段：快速上翻 → 侧瞥定格 → 回落（在 0..1 的表演进度内）
@@ -173,21 +177,21 @@ function drawEye(ctx: CanvasRenderingContext2D, o: EyeDrawOpts): void {
       ryNow = ry * 0.92
       lidY = cy - ry * 0.26
       lowerLid = false
-      irisR = 36
-      irisY = lerp(cy + 10, cy - 27, up)
-      irisX = cx + 14 * glance
+      irisR = 25
+      irisY = lerp(cy + 7, cy - 19, up)
+      irisX = cx + 10 * glance
       break
     }
     case 'wide':
       rxNow = rx * 1.06
       ryNow = ry * 1.08
-      irisR = 29
-      irisX = cx - 4
+      irisR = 21
+      irisX = cx - 3
       irisY = cy + 1
       break
     case 'sparkle':
       ryNow = ry * 1.02
-      irisR = 40
+      irisR = 28
       irisX = cx + side * 2
       irisY = cy + 2
       break
@@ -195,20 +199,20 @@ function drawEye(ctx: CanvasRenderingContext2D, o: EyeDrawOpts): void {
       ryNow = ry * 0.86
       lidY = cy + 2
       lidSlant = -0.12 * side
-      irisY = cy + 16
-      irisR = 35
+      irisY = cy + 11
+      irisR = 25
       break
     case 'sly':
       ryNow = ry * 0.88
       lidY = cy - ry * 0.12
       lowerLid = true
-      irisX = cx + 16
-      irisY = cy + 5
-      irisR = 35
+      irisX = cx + 11
+      irisY = cy + 4
+      irisR = 25
       break
     case 'wink':
-      irisR = 40
-      irisX = cx + 5
+      irisR = 28
+      irisX = cx + 4
       break
     default:
       break
@@ -232,27 +236,36 @@ function drawEye(ctx: CanvasRenderingContext2D, o: EyeDrawOpts): void {
   ctx.beginPath()
   ctx.ellipse(irisX, irisY, irisR * 0.86, irisR, 0, 0, Math.PI * 2)
   ctx.fill()
+  // 虹膜外圈深色描边：小眼睛也能一眼看清瞳孔方向
+  ctx.strokeStyle = lashColor
+  ctx.globalAlpha = 0.42
+  ctx.lineWidth = 2.6
+  ctx.stroke()
+  ctx.globalAlpha = 1
 
   // 瞳孔
-  ctx.fillStyle = 'rgba(30, 20, 18, 0.82)'
+  ctx.fillStyle = 'rgba(30, 20, 18, 0.86)'
   ctx.beginPath()
-  ctx.ellipse(irisX, irisY + 2, irisR * 0.34, irisR * 0.46, 0, 0, Math.PI * 2)
+  ctx.ellipse(irisX, irisY + 1, irisR * 0.32, irisR * 0.44, 0, 0, Math.PI * 2)
   ctx.fill()
 
-  // 下部反光
-  ctx.fillStyle = 'rgba(255,255,255,0.28)'
+  // 下部反光（虹膜下缘的一点通透感）
+  ctx.fillStyle = 'rgba(255,255,255,0.34)'
   ctx.beginPath()
-  ctx.ellipse(irisX, irisY + irisR * 0.46, irisR * 0.44, irisR * 0.22, 0, 0, Math.PI * 2)
+  ctx.ellipse(irisX, irisY + irisR * 0.46, irisR * 0.42, irisR * 0.2, 0, 0, Math.PI * 2)
   ctx.fill()
 
-  // 高光（翻白眼时高光仍跟着眼球上翻）
+  // 主高光 + 小副高光：让小眼睛有晶莹的灵动感（翻白眼时高光仍跟着眼球上翻）
   ctx.fillStyle = '#ffffff'
   ctx.beginPath()
-  ctx.arc(irisX - irisR * 0.34, irisY - irisR * 0.4, irisR * 0.26, 0, Math.PI * 2)
+  ctx.arc(irisX - irisR * 0.34, irisY - irisR * 0.38, irisR * 0.28, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.beginPath()
+  ctx.arc(irisX + irisR * 0.36, irisY + irisR * 0.24, irisR * 0.11, 0, Math.PI * 2)
   ctx.fill()
   if (o.style === 'sparkle') {
     ctx.beginPath()
-    ctx.arc(irisX + irisR * 0.36, irisY + irisR * 0.3, irisR * 0.14, 0, Math.PI * 2)
+    ctx.arc(irisX + irisR * 0.26, irisY - irisR * 0.44, irisR * 0.14, 0, Math.PI * 2)
     ctx.fill()
   }
   if (o.style === 'roll') {
@@ -284,25 +297,25 @@ function drawEye(ctx: CanvasRenderingContext2D, o: EyeDrawOpts): void {
   ctx.save()
   ctx.strokeStyle = lashColor
   ctx.fillStyle = lashColor
-  ctx.lineWidth = 12
+  ctx.lineWidth = 8
   ctx.lineCap = 'round'
   ctx.beginPath()
   // 有眼睑下压时，睫毛线沿着眼睑边缘画（半眯 / 翻白眼 / 斜眼）；否则沿眼眶上缘
   const topY = lidY > cy - ryNow + 1 ? lidY : cy - ryNow + 2
-  ctx.moveTo(cx - rxNow - 4, topY + 12 - lidSlant * rxNow)
-  ctx.quadraticCurveTo(cx, topY - 14, cx + rxNow + 4, topY + 12 + lidSlant * rxNow)
+  ctx.moveTo(cx - rxNow - 3, topY + 8 - lidSlant * rxNow)
+  ctx.quadraticCurveTo(cx, topY - 10, cx + rxNow + 3, topY + 8 + lidSlant * rxNow)
   ctx.stroke()
   // 外眼角上挑的小睫毛
   ctx.beginPath()
   const ox = cx + side * rxNow
-  ctx.moveTo(ox, topY + 10 + lidSlant * rxNow * side)
-  ctx.lineTo(ox + side * 18, topY - 2 + lidSlant * rxNow * side)
-  ctx.lineWidth = 8
+  ctx.moveTo(ox, topY + 7 + lidSlant * rxNow * side)
+  ctx.lineTo(ox + side * 13, topY - 2 + lidSlant * rxNow * side)
+  ctx.lineWidth = 5.5
   ctx.stroke()
 
   // 下眼睑淡线
-  ctx.globalAlpha = 0.45
-  ctx.lineWidth = lowerLid ? 7 : 4
+  ctx.globalAlpha = 0.42
+  ctx.lineWidth = lowerLid ? 5 : 3
   ctx.beginPath()
   ctx.moveTo(cx - rxNow * 0.72, cy + ryNow * 0.78)
   ctx.quadraticCurveTo(cx, cy + ryNow + (lowerLid ? 2 : 6), cx + rxNow * 0.72, cy + ryNow * 0.78)
@@ -434,7 +447,7 @@ function drawExtras(ctx: CanvasRenderingContext2D, spec: FaceLayerSpec, profile:
     switch (ex) {
       case 'blush': {
         ctx.save()
-        for (const cx of [86, 426]) {
+        for (const cx of [116, 396]) {
           const g = ctx.createRadialGradient(cx, 204, 2, cx, 204, 46)
           g.addColorStop(0, `${accent}99`)
           g.addColorStop(1, `${accent}00`)
@@ -586,28 +599,29 @@ export function drawFaceRig(
 
   // 1) 肤色软垫：盖住模型原本的眼睛/眉毛/嘴。颜色取模型脸部在 ACES 色调映射后的实际肤色
   //    （约 #d6cbc2），而不是高饱和的贴图原色；边缘渐隐，让新表情与原脸自然融合。
+  //    半径略收小、边缘更柔和，避免小眼睛周围出现一大块平涂肤色。
   const pad = LID_SKIN
   ctx.save()
   for (const cx of [EYE_L, EYE_R]) {
-    const g = ctx.createRadialGradient(cx, EYE_Y - 4, 16, cx, EYE_Y - 4, 96)
-    g.addColorStop(0, `${pad}fa`)
-    g.addColorStop(0.52, `${pad}f0`)
-    g.addColorStop(0.8, `${pad}90`)
+    const g = ctx.createRadialGradient(cx, EYE_Y - 4, 14, cx, EYE_Y - 4, 86)
+    g.addColorStop(0, `${pad}f6`)
+    g.addColorStop(0.52, `${pad}e8`)
+    g.addColorStop(0.82, `${pad}78`)
     g.addColorStop(1, `${pad}00`)
     ctx.fillStyle = g
     ctx.beginPath()
-    ctx.ellipse(cx, EYE_Y - 4, 98, 94, 0, 0, Math.PI * 2)
+    ctx.ellipse(cx, EYE_Y - 4, 86, 82, 0, 0, Math.PI * 2)
     ctx.fill()
   }
   {
-    const g = ctx.createRadialGradient(256, MOUTH_Y, 8, 256, MOUTH_Y, 78)
-    g.addColorStop(0, `${pad}fa`)
-    g.addColorStop(0.5, `${pad}e8`)
-    g.addColorStop(0.82, `${pad}70`)
+    const g = ctx.createRadialGradient(256, MOUTH_Y, 8, 256, MOUTH_Y, 72)
+    g.addColorStop(0, `${pad}f6`)
+    g.addColorStop(0.5, `${pad}e4`)
+    g.addColorStop(0.82, `${pad}68`)
     g.addColorStop(1, `${pad}00`)
     ctx.fillStyle = g
     ctx.beginPath()
-    ctx.ellipse(256, MOUTH_Y, 84, 58, 0, 0, Math.PI * 2)
+    ctx.ellipse(256, MOUTH_Y, 78, 54, 0, 0, Math.PI * 2)
     ctx.fill()
   }
   ctx.restore()
@@ -631,8 +645,8 @@ export function drawFaceRig(
     style: spec.eye,
     cx: EYE_L,
     cy: EYE_Y,
-    rx: 58,
-    ry: 62,
+    rx: 42,
+    ry: 46,
     eyeColor: palette.eye,
     lashColor: lash,
     skin: LID_SKIN,
@@ -648,8 +662,8 @@ export function drawFaceRig(
     style: spec.eye,
     cx: EYE_R,
     cy: EYE_Y,
-    rx: 58,
-    ry: 62,
+    rx: 42,
+    ry: 46,
     eyeColor: palette.eye,
     lashColor: lash,
     skin: LID_SKIN,
@@ -677,8 +691,8 @@ export function drawFaceRig(
   // 8) 待机时保留一点腮红，避免过于空白
   if (!kind) {
     ctx.save()
-    for (const cx of [86, 426]) {
-      const g = ctx.createRadialGradient(cx, 204, 2, cx, 204, 40)
+    for (const cx of [116, 396]) {
+      const g = ctx.createRadialGradient(cx, 204, 2, cx, 204, 36)
       g.addColorStop(0, `${accent}55`)
       g.addColorStop(1, `${accent}00`)
       ctx.fillStyle = g

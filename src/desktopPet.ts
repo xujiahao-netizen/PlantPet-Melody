@@ -540,6 +540,78 @@ function performAction(p: DPet, action: ActionId): void {
   }
 }
 
+/** 悬停宠物时浮出的桌面直接互动条：六种互动 + 休息片刻，点一下即在桌面上按规则判定并表演 */
+type DesktopAction = ActionId | 'rest'
+interface QuickAction { action: DesktopAction; icon: string; label: string }
+const QUICK_ACTIONS: QuickAction[] = [
+  { action: 'pet', icon: '🤚', label: '抚摸' },
+  { action: 'call', icon: '📣', label: '呼唤' },
+  { action: 'shake', icon: '🤝', label: '握手' },
+  { action: 'brush', icon: '🪮', label: '梳理' },
+  { action: 'snack', icon: '🍬', label: '零食' },
+  { action: 'play', icon: '🪶', label: '逗玩' },
+  { action: 'rest', icon: '😴', label: '休息' }
+]
+const Q_BTN_W = 34
+const Q_BTN_H = 36
+const Q_GAP = 4
+const Q_PAD = 7
+const Q_BAR_W = Q_PAD * 2 + QUICK_ACTIONS.length * Q_BTN_W + (QUICK_ACTIONS.length - 1) * Q_GAP
+const Q_BAR_H = Q_BTN_H + Q_PAD * 2
+
+function runQuickAction(p: DPet, action: DesktopAction): void {
+  if (action === 'rest') restPet(p)
+  else performAction(p, action)
+}
+
+function actionBarRect(p: DPet): { x: number; y: number; w: number; h: number } {
+  const headY = p.y - petH - p.lift
+  const hasBubble = !!(p.bubble && p.bubble.until > nowSec())
+  // 有判定气泡时把互动条放到脚边，避免挡住规则台词；否则浮在头顶
+  const y = hasBubble ? Math.min(H - Q_BAR_H - 8, p.y + 10) : Math.max(8, headY - Q_BAR_H - 10)
+  return { x: clamp(p.x - Q_BAR_W * 0.5, 6, Math.max(6, W - Q_BAR_W - 6)), y, w: Q_BAR_W, h: Q_BAR_H }
+}
+
+function actionButtonAt(x: number, y: number, p: DPet): DesktopAction | null {
+  const r = actionBarRect(p)
+  if (x < r.x || x > r.x + r.w || y < r.y || y > r.y + r.h) return null
+  const local = x - r.x - Q_PAD
+  const idx = Math.floor(local / (Q_BTN_W + Q_GAP))
+  if (idx < 0 || idx >= QUICK_ACTIONS.length) return null
+  const bx = r.x + Q_PAD + idx * (Q_BTN_W + Q_GAP)
+  if (x > bx + Q_BTN_W || y < r.y + Q_PAD || y > r.y + Q_PAD + Q_BTN_H) return null
+  return QUICK_ACTIONS[idx].action
+}
+
+function drawActionBar(p: DPet): void {
+  const r = actionBarRect(p)
+  const active = mouse.inside ? actionButtonAt(mouse.x, mouse.y, p) : null
+  ctx.save()
+  ctx.fillStyle = 'rgba(42, 58, 43, 0.86)'
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)'
+  ctx.lineWidth = 1
+  roundRect(ctx, r.x, r.y, r.w, r.h, 14)
+  ctx.fill()
+  ctx.stroke()
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  for (let i = 0; i < QUICK_ACTIONS.length; i++) {
+    const a = QUICK_ACTIONS[i]
+    const bx = r.x + Q_PAD + i * (Q_BTN_W + Q_GAP)
+    const by = r.y + Q_PAD
+    const on = active === a.action
+    ctx.fillStyle = on ? 'rgba(255, 251, 234, 0.96)' : 'rgba(255, 255, 255, 0.10)'
+    roundRect(ctx, bx, by, Q_BTN_W, Q_BTN_H, 9)
+    ctx.fill()
+    ctx.font = `15px ${FONT}`
+    ctx.fillStyle = on ? '#2f3f2d' : '#f6f9ef'
+    ctx.fillText(a.icon, bx + Q_BTN_W * 0.5, by + 13)
+    ctx.font = `600 9px ${FONT}`
+    ctx.fillText(a.label, bx + Q_BTN_W * 0.5, by + 27)
+  }
+  ctx.restore()
+}
+
 function restPet(p: DPet): void {
   const nowMs = Date.now()
   const res = rules.rest(p.def.species, nowMs)
@@ -605,6 +677,12 @@ window.addEventListener('mousemove', (e) => {
     return
   }
 
+  // 指针停在悬停互动条上：保持窗口可点击、保持 hoverPet，不触发宠物拖拽
+  if (hoverPet && !dragPet && actionButtonAt(mouse.x, mouse.y, hoverPet)) {
+    sendHit(true)
+    return
+  }
+
   if (dragPet) {
     if (!press.moved && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 4) {
       press.moved = true
@@ -659,6 +737,16 @@ window.addEventListener('mousedown', (e) => {
     return
   }
   if (brightPanelOpen) brightPanelOpen = false
+  // 悬停互动条优先于宠物拖拽：直接按提示词六互动 / 休息在桌面上判定
+  if (hoverPet && !dragPet) {
+    const quick = actionButtonAt(e.clientX, e.clientY, hoverPet)
+    if (quick) {
+      e.preventDefault()
+      runQuickAction(hoverPet, quick)
+      sendHit(true)
+      return
+    }
+  }
   const hit = petAt(e.clientX, e.clientY)
   if (!hit) return
   mouse.x = e.clientX
@@ -1285,7 +1373,7 @@ function drawHintBar(now: number): void {
   const remain = hintHideAt - now
   if (remain <= 0) return
   const alpha = remain < 1.5 ? clamp(remain / 1.5, 0, 1) : 1
-  const text = '拖一只小家伙到桌面图标上 → 认住并选中它 · 单击它打开 · 右键宠物 → 六种互动 / 调亮度'
+  const text = '悬停宠物 → 点快捷条六种互动 / 休息 · 拖到图标上认住并选中 · 右键更多 / 调亮度'
   ctx.save()
   ctx.globalAlpha = alpha
   ctx.font = `12px ${FONT}`
@@ -1426,23 +1514,12 @@ function drawOverlay(now: number): void {
       ctx.restore()
     }
 
-    if (hoverPet === p && !dragPet) {
-      // 悬停提示优先
-      const bonded = p.bondedId ? iconById.get(p.bondedId) : null
-      if (bonded) {
-        drawBubble({ anchorX: p.x, anchorY: headY, title: p.def.name, sub: `点我打开「${shortName(bonded.name, 10)}」`, tone: 'hint' })
-      } else if (p.state === 'greet' && p.targetIconId) {
-        const ic = iconById.get(p.targetIconId)
-        drawBubble({ anchorX: p.x, anchorY: headY, title: p.def.name, sub: `点我认住「${shortName(ic?.name ?? '图标', 10)}」`, tone: 'hint' })
-      } else {
-        drawBubble({ anchorX: p.x, anchorY: headY, title: p.def.name, sub: '拖我到图标上 · 点我打招呼', tone: 'hint' })
-      }
-      continue
-    }
     const b = p.bubble
     if (b && now < b.until) {
       drawBubble({ anchorX: p.x, anchorY: headY, title: b.title, sub: b.sub, why: b.why, tone: b.tone })
     }
+    // 悬停时在桌面上直接给出六种互动 + 休息的快捷条（按提示词在桌面进行互动）
+    if (hoverPet === p && !dragPet) drawActionBar(p)
   }
   drawHintBar(now)
   drawBrightPanel()
@@ -1643,6 +1720,7 @@ async function boot(): Promise<void> {
     screen: { w: W, h: H },
     brightness: renderer3d ? renderer3d.getBrightness() : brightness,
     brightPanelOpen,
+    actionBar: hoverPet ? actionBarRect(hoverPet) : null,
     pets: pets.map((p) => ({
       id: p.def.id,
       x: Math.round(p.x),

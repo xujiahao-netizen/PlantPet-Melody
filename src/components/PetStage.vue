@@ -9,6 +9,7 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import type { PetSpecies } from '../pet/PetRenderer'
 import { PETS } from '../pet/plant/core/pets'
 import { REACTIONS } from '../pet/plant/core/reactions'
@@ -38,9 +39,11 @@ const MODEL_FILE: Record<PetSpecies, string> = {
   cactus: 'cactus.glb'
 }
 
-/** 与桌面漫游同一套曝光 / 环境光基准，缩略图下也保持水彩质感不发灰 */
-const BASE_EXPOSURE = 1.16
-const AMBIENT_BASE = 1.74
+/** 与花园 / 桌面漫游同一套立体感打光 */
+const BASE_EXPOSURE = 1.26
+const AMBIENT_BASE = 0.52
+const ENV_INTENSITY = 0.42
+const CAMERA_FOV = 24
 
 const boxEl = ref<HTMLDivElement | null>(null)
 const canvasEl = ref<HTMLCanvasElement | null>(null)
@@ -51,7 +54,8 @@ const failed = ref(false)
 
 let renderer: THREE.WebGLRenderer | null = null
 let scene: THREE.Scene | null = null
-let camera: THREE.OrthographicCamera | null = null
+let camera: THREE.PerspectiveCamera | null = null
+let envRT: THREE.WebGLRenderTarget | null = null
 let node: THREE.Group | null = null
 let rig: StageRig | null = null
 let shadowTex: THREE.CanvasTexture | null = null
@@ -100,6 +104,7 @@ function requestTemplate(sp: PetSpecies): void {
             m.emissive.set('#000000')
             m.emissiveIntensity = 0
           }
+          if (m.normalMap && m.normalScale) m.normalScale.set(1.35, 1.35)
           m.needsUpdate = true
           if (renderer) {
             const maxAniso = renderer.capabilities.getMaxAnisotropy()
@@ -298,10 +303,10 @@ function resize(): void {
   renderer.setSize(w, h, false)
   const aspect = w / h
   const half = 0.61
-  camera.left = -half * aspect
-  camera.right = half * aspect
-  camera.top = 0.49 + half
-  camera.bottom = 0.49 - half
+  const dist = half / Math.tan((CAMERA_FOV * Math.PI) / 360)
+  camera.aspect = aspect
+  camera.position.set(0, 0.49, dist)
+  camera.lookAt(0, 0.49, 0)
   camera.updateProjectionMatrix()
 }
 
@@ -322,15 +327,25 @@ onMounted(() => {
     return
   }
   scene = new THREE.Scene()
-  camera = new THREE.OrthographicCamera(-0.7, 0.7, 1.1, -0.12, -1000, 1000)
-  camera.position.z = 10
+  camera = new THREE.PerspectiveCamera(CAMERA_FOV, 1, 0.01, 100)
+  const pmrem = new THREE.PMREMGenerator(renderer)
+  const room = new RoomEnvironment()
+  envRT = pmrem.fromScene(room, 0.04)
+  scene.environment = envRT.texture
+  scene.environmentIntensity = ENV_INTENSITY
+  room.dispose()
+  pmrem.dispose()
   const ambient = new THREE.AmbientLight(0xffffff, AMBIENT_BASE)
   scene.add(ambient)
-  const key = new THREE.DirectionalLight(0xffffff, 0.9)
-  key.position.set(-1, 1.4, 2.2)
+  scene.add(new THREE.HemisphereLight(0xf2f7ff, 0x9db786, 0.48))
+  const key = new THREE.DirectionalLight(0xfff3e2, 2.35)
+  key.position.set(-1.4, 1.9, 2.6)
   scene.add(key)
-  const fill = new THREE.DirectionalLight(0xdfe9ff, 0.34)
-  fill.position.set(1.6, 0.4, 1.2)
+  const rim = new THREE.DirectionalLight(0xd6e9ff, 1.45)
+  rim.position.set(1.6, 1.0, -2.2)
+  scene.add(rim)
+  const fill = new THREE.DirectionalLight(0xdfe9ff, 0.36)
+  fill.position.set(1.8, -0.2, 1.2)
   scene.add(fill)
 
   resize()
@@ -382,6 +397,8 @@ onBeforeUnmount(() => {
     shadowTex.dispose()
     shadowTex = null
   }
+  envRT?.dispose()
+  envRT = null
   renderer?.dispose()
   renderer = null
   scene = null
