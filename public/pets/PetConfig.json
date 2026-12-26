@@ -23,7 +23,7 @@
   "pets": [
     {
       "id": "leaf_sprite",
-      "name": "绿萝叶灵",
+      "name": "萝萝",
       "species": "leaf",
       "palette": {
         "body": "#8FC08A",
@@ -36,7 +36,7 @@
     },
     {
       "id": "flower_bud",
-      "name": "向日葵团子",
+      "name": "葵葵",
       "species": "flower",
       "palette": {
         "body": "#F4C86A",
@@ -49,7 +49,7 @@
     },
     {
       "id": "sapling",
-      "name": "松树苗苗",
+      "name": "松果",
       "species": "sapling",
       "palette": {
         "body": "#7FB583",
@@ -62,7 +62,7 @@
     },
     {
       "id": "mushroom",
-      "name": "发光蘑菇崽",
+      "name": "菇菇",
       "species": "mushroom",
       "palette": {
         "body": "#E8928C",
@@ -75,7 +75,7 @@
     },
     {
       "id": "sprout",
-      "name": "小豆芽",
+      "name": "芽芽",
       "species": "sprout",
       "palette": {
         "body": "#CFE2A4",
@@ -88,7 +88,7 @@
     },
     {
       "id": "berry",
-      "name": "小莓果",
+      "name": "莓莓",
       "species": "berry",
       "palette": {
         "body": "#F0707E",
@@ -101,7 +101,7 @@
     },
     {
       "id": "clover",
-      "name": "四叶草",
+      "name": "四叶",
       "species": "clover",
       "palette": {
         "body": "#63AD7F",
@@ -114,7 +114,7 @@
     },
     {
       "id": "cactus",
-      "name": "仙人掌宝宝",
+      "name": "棘棘",
       "species": "cactus",
       "palette": {
         "body": "#6FB8A2",
@@ -130,26 +130,49 @@
     {
       "id": "spring",
       "name": "春芽",
-      "seasons": ["spring", "summer", "autumn", "winter"],
-      "palette": { "tint": "#CDEFB8", "accent": "#F7B7C4" }
+      "seasons": [
+        "spring",
+        "summer",
+        "autumn",
+        "winter"
+      ],
+      "palette": {
+        "tint": "#CDEFB8",
+        "accent": "#F7B7C4"
+      }
     },
     {
       "id": "summer",
       "name": "夏花",
-      "seasons": ["summer"],
-      "palette": { "tint": "#BFE8B0", "accent": "#FFD98A" }
+      "seasons": [
+        "summer"
+      ],
+      "palette": {
+        "tint": "#BFE8B0",
+        "accent": "#FFD98A"
+      }
     },
     {
       "id": "autumn",
       "name": "秋叶",
-      "seasons": ["autumn"],
-      "palette": { "tint": "#E8C08A", "accent": "#E39A6A" }
+      "seasons": [
+        "autumn"
+      ],
+      "palette": {
+        "tint": "#E8C08A",
+        "accent": "#E39A6A"
+      }
     },
     {
       "id": "winter",
       "name": "冬雪",
-      "seasons": ["winter"],
-      "palette": { "tint": "#DCE8F0", "accent": "#BFD6E8" }
+      "seasons": [
+        "winter"
+      ],
+      "palette": {
+        "tint": "#DCE8F0",
+        "accent": "#BFD6E8"
+      }
     }
   ]
 }

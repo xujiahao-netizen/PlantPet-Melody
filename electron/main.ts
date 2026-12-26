@@ -19,6 +19,8 @@ import {
   refreshAndPushIcons,
   setAllPetsHidden,
   setDesktopMode,
+  setDesktopModeHook,
+  setGardenTucked,
   startDesktopIconWatcher
 } from './desktopPetWindow'
 import { initDatabase, listTracks, seedBuiltinMusic } from './db'
@@ -81,6 +83,19 @@ function createMainWindow(): void {
       e.preventDefault()
       mainWindow?.hide()
     }
+  })
+  // 主窗口可见时草坪浮窗让位（收起），主窗口收起 / 最小化后再放回，避免草坪盖住曲库与宠物面板
+  const syncGardenWithMain = () => {
+    const visible = !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized()
+    setGardenTucked(!isDesktopMode() && visible)
+  }
+  mainWindow.on('show', syncGardenWithMain)
+  mainWindow.on('hide', syncGardenWithMain)
+  mainWindow.on('minimize', syncGardenWithMain)
+  mainWindow.on('restore', syncGardenWithMain)
+  mainWindow.on('closed', () => {
+    mainWindow = null
+    setGardenTucked(false)
   })
 }
 
@@ -237,6 +252,10 @@ if (!gotLock) {
     createPetWindow()
     createDesktopPetWindow()
     startDesktopIconWatcher()
+    // 从主窗口切到草坪花园时把主窗口收进托盘，让草坪完整露出来；托盘/右键切回草坪时同理
+    setDesktopModeHook((on) => {
+      if (!on && mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) mainWindow.hide()
+    })
     // 默认进入“桌面漫游 · 图标互动”模式：宠物以图标大小显示在真实桌面上，草坪花园先收起
     setDesktopMode(true)
     createTray()

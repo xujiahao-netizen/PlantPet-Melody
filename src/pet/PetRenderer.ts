@@ -15,6 +15,7 @@
  */
 
 import type { PetConfig } from '../../shared/types'
+import type { PetId, PetProfile, ReactionKind, Stats } from './plant/core/types'
 
 export type PetSpecies =
   | 'leaf' | 'flower' | 'sapling' | 'mushroom'
@@ -28,6 +29,15 @@ export interface PetDef {
 }
 
 /** 单只宠物一帧的绘制数据（由 pet.ts 计算） */
+/** 植物系规则驱动的部件表演视图（由 src/pet/plant/session.ts 提供） */
+export interface PlantDrawInfo {
+  petId: PetId
+  reaction: ReactionKind | null
+  progress: number
+  profile: PetProfile
+  stats: Stats
+}
+
 export interface PetDraw {
   def: PetDef
   /** 地面接触点 x（画布逻辑坐标） */
@@ -62,6 +72,8 @@ export interface PetDraw {
   dragging?: boolean
   /** 是否在睡觉（3D 待机动作切为发呆/打盹） */
   sleeping?: boolean
+  /** 植物系规则引擎：当前反应 + 状态（驱动 3D 表情层与植物器官部件） */
+  plant?: PlantDrawInfo
 }
 
 export interface GardenEnv {

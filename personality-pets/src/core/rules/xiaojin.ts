@@ -2,9 +2,13 @@
 import type { Rule } from '../types'
 import { mk } from './shared'
 
+/** 提示词阈值：信任低于 45 → 警觉回避；信任 ≥45 且耐心 ≥40（安全感达标、环境安静）→ 试探靠近；信任 ≥70 且耐心 ≥45、精力 ≥30 → 顺从 */
+const AVOID_TRUST = 45
+const CALM_PATIENCE = 40
+
 export const XIAOJIN_RULES: Rule[] = [
   // ── 抚摸 ────────────────────────────────────────────────
-  mk('xiaojin', 'XIAO-PET-01', 'pet', 96, { maxStats: { trust: 36 } }, 'avoid',
+  mk('xiaojin', 'XIAO-PET-01', 'pet', 96, { maxStats: { trust: AVOID_TRUST } }, 'avoid',
     '头顶两片嫩芽叶唰地合拢，肩膀一缩，后退半步躲到花盆后，只露出半张脸和一只眼',
     '眼睛睁得圆圆的，从花盆边偷偷看你',
     '两片嫩芽叶紧紧合在一起，叶缘轻轻发抖',
@@ -34,7 +38,7 @@ export const XIAOJIN_RULES: Rule[] = [
     '两片嫩芽叶完全舒展开，软软地蹭了蹭你的掌心',
     '……是安全的手。可以再待一会儿。',
     { trust: 3, mood: 5, patience: 1, energy: -1 }),
-  mk('xiaojin', 'XIAO-PET-06', 'pet', 78, { minStats: { trust: 50 }, maxStreak: 1 }, 'tentative',
+  mk('xiaojin', 'XIAO-PET-06', 'pet', 78, { minStats: { trust: AVOID_TRUST, patience: CALM_PATIENCE }, maxStreak: 1 }, 'tentative',
     '芽叶先合了一下又慢慢张开，从花盆后探出半张脸，犹犹豫豫把叶尖递到你手边',
     '小心翼翼地观察你的表情，见你没动才眨眨眼',
     '一片嫩芽叶探出来，轻轻碰了碰你的指尖',
@@ -54,7 +58,7 @@ export const XIAOJIN_RULES: Rule[] = [
     { mood: -4, patience: -3 }),
 
   // ── 呼唤 ────────────────────────────────────────────────
-  mk('xiaojin', 'XIAO-CALL-01', 'call', 96, { maxStats: { trust: 36 } }, 'avoid',
+  mk('xiaojin', 'XIAO-CALL-01', 'call', 96, { maxStats: { trust: AVOID_TRUST } }, 'avoid',
     '听到声音先是一抖，头顶芽叶唰地合拢，缩到花盆后只露出半张脸',
     '眼睛圆圆的，警惕地从花盆边看你',
     '两片嫩芽叶紧紧合上，叶尖朝内',
@@ -78,7 +82,7 @@ export const XIAOJIN_RULES: Rule[] = [
     '两片嫩芽叶舒展开，叶尖乖巧地搭在你掌心里',
     '……嗯，我在。你叫我，我就出来。',
     { trust: 2, mood: 4, patience: 1 }),
-  mk('xiaojin', 'XIAO-CALL-05', 'call', 78, { minStats: { trust: 50 } }, 'tentative',
+  mk('xiaojin', 'XIAO-CALL-05', 'call', 78, { minStats: { trust: AVOID_TRUST, patience: CALM_PATIENCE } }, 'tentative',
     '先从花盆后露出半张脸，确认是你才慢慢探出一点叶尖',
     '试探地看着你，声音小小的',
     '一片嫩芽叶探出来，轻轻晃了晃',
@@ -92,7 +96,7 @@ export const XIAOJIN_RULES: Rule[] = [
     { patience: -2 }),
 
   // ── 握手 ────────────────────────────────────────────────
-  mk('xiaojin', 'XIAO-SHAKE-01', 'shake', 96, { maxStats: { trust: 36 } }, 'avoid',
+  mk('xiaojin', 'XIAO-SHAKE-01', 'shake', 96, { maxStats: { trust: AVOID_TRUST } }, 'avoid',
     '看到你伸来的手，芽叶唰地合拢，肩膀一缩躲到花盆后，只露出半张脸',
     '眼睛睁得圆圆的，带着警惕',
     '两片嫩芽叶紧紧合在一起，叶柄微微发抖',
@@ -116,7 +120,7 @@ export const XIAOJIN_RULES: Rule[] = [
     '两片嫩芽叶安心摊开，叶尖轻轻勾住你的手指',
     '……握、握住了。你的手好暖。',
     { trust: 3, mood: 4, patience: 1 }),
-  mk('xiaojin', 'XIAO-SHAKE-05', 'shake', 76, { minStats: { trust: 50 } }, 'tentative',
+  mk('xiaojin', 'XIAO-SHAKE-05', 'shake', 76, { minStats: { trust: AVOID_TRUST, patience: CALM_PATIENCE } }, 'tentative',
     '探出一只小手，指尖刚碰到你就缩回去，又小心翼翼地伸出来',
     '紧张地屏着呼吸，见你没笑才放松一点',
     '一片嫩芽叶跟着探出来，轻轻碰了碰你的掌心',
@@ -160,7 +164,7 @@ export const XIAOJIN_RULES: Rule[] = [
     '两片嫩芽叶被梳得亮亮的，叶脉透出柔和的绿',
     '……嗯……好舒服。可以再梳一下。',
     { trust: 4, mood: 6, patience: 1, energy: -1 }),
-  mk('xiaojin', 'XIAO-BRUSH-06', 'brush', 78, { minStats: { trust: 45 } }, 'tentative',
+  mk('xiaojin', 'XIAO-BRUSH-06', 'brush', 78, { minStats: { trust: AVOID_TRUST, patience: CALM_PATIENCE } }, 'tentative',
     '芽叶试探着张开一半，它从花盆后挪出半步，让你轻轻梳叶背',
     '紧张地攥着小手，慢慢又松开',
     '一片芽叶舒展开，另一片还半合着',
@@ -180,7 +184,7 @@ export const XIAOJIN_RULES: Rule[] = [
     '芽叶合拢，叶尖朝内',
     '……我、我现在不想吃……',
     { mood: -1, patience: -1 }, 3),
-  mk('xiaojin', 'XIAO-SNACK-02', 'snack', 95, { maxStats: { trust: 28 } }, 'avoid',
+  mk('xiaojin', 'XIAO-SNACK-02', 'snack', 95, { maxStats: { trust: AVOID_TRUST } }, 'avoid',
     '递来的手先吓得它芽叶合拢，躲到花盆后；过了一会儿才从缝隙里偷偷看零食',
     '眼睛圆圆的，又怕又好奇',
     '两片嫩芽叶紧紧合着，只留一条小缝',
@@ -198,7 +202,7 @@ export const XIAOJIN_RULES: Rule[] = [
     '两片嫩芽叶舒展开，轻轻晃了晃',
     '……谢谢。你、你给的东西，我会吃完的。',
     { satiety: 10, trust: 3, mood: 5, patience: 1 }),
-  mk('xiaojin', 'XIAO-SNACK-05', 'snack', 78, { minStats: { trust: 28 } }, 'tentative',
+  mk('xiaojin', 'XIAO-SNACK-05', 'snack', 78, { minStats: { trust: AVOID_TRUST, patience: CALM_PATIENCE } }, 'tentative',
     '先从花盆后探出半张脸，盯着零食看了好一会儿，才伸出叶尖把它轻轻拨到嘴边，小口咬了一下',
     '眼睛时不时抬起来看你的反应，见你没催才继续吃',
     '一片嫩芽叶探出来，另一片还护在脸侧',
@@ -212,7 +216,7 @@ export const XIAOJIN_RULES: Rule[] = [
     { patience: -2 }),
 
   // ── 逗玩 ────────────────────────────────────────────────
-  mk('xiaojin', 'XIAO-PLAY-01', 'play', 96, { maxStats: { trust: 36 } }, 'avoid',
+  mk('xiaojin', 'XIAO-PLAY-01', 'play', 96, { maxStats: { trust: AVOID_TRUST } }, 'avoid',
     '逗弄物一伸过来，芽叶就唰地合拢，它缩到花盆后，只露出半张脸',
     '眼睛睁得圆圆的，警惕地盯着逗弄物',
     '两片嫩芽叶紧紧合在一起',
@@ -242,7 +246,7 @@ export const XIAOJIN_RULES: Rule[] = [
     '两片嫩芽叶欢快地展开，随着脚步一颠一颠',
     '……原来、原来玩是这种感觉呀。',
     { trust: 2, mood: 5, energy: -3, patience: 1 }),
-  mk('xiaojin', 'XIAO-PLAY-06', 'play', 76, { minStats: { trust: 50 } }, 'tentative',
+  mk('xiaojin', 'XIAO-PLAY-06', 'play', 76, { minStats: { trust: AVOID_TRUST, patience: CALM_PATIENCE } }, 'tentative',
     '从花盆后探出头，盯着逗弄物看了很久，才犹犹豫豫伸出一片叶尖碰了碰',
     '眼睛亮了一点，还是有点紧张',
     '一片芽叶探出来，试探地碰了碰逗弄物',

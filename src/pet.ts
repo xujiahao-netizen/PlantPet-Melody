@@ -21,6 +21,10 @@ import { ParticlePool, type ParticleKind, type MotionMode } from './pet/PetParti
 import { PetRenderer, hueShift, CLIMB_VINES, vinePoint, type VineDef, type PetDef, type PetDraw, type PetSpecies } from './pet/PetRenderer'
 import { Pet3DRenderer } from './pet/Pet3DRenderer'
 import { AudioLinker } from './pet/AudioLinker'
+import { PETS } from './pet/plant/core/pets'
+import { REACTIONS } from './pet/plant/core/reactions'
+import type { ActionId, ReactionKind } from './pet/plant/core/types'
+import { PlantRulesSession, briefOf, fmtDelta, type ReactionBrief } from './pet/plant/session'
 import {
   MODEL_BRIGHTNESS_STEP,
   clampModelBrightness,
@@ -75,7 +79,9 @@ const api: typeof window.plantPet = window.plantPet ?? ({
   openExternal: noop,
   desktopHitTest: noop, getDesktopIcons: async () => null, refreshDesktopIcons: async () => null,
   desktopOpenItem: async () => ({ ok: false }), onDesktopIcons: noopSub, onDesktopLayout: noopSub,
-  setModelBrightness: noop, onModelBrightness: noopSub
+  setModelBrightness: noop, onModelBrightness: noopSub,
+  syncPlantRules: noop, onPlantRulesSync: noopSub,
+  publishPlantDecision: noop, onPlantDecision: noopSub, getPlantDecision: async () => ''
 } as typeof window.plantPet)
 
 // ---------------------------------------------------------------------------
@@ -120,35 +126,35 @@ interface SpeciesInfo {
 
 const SPECIES_INFO: SpeciesInfo[] = [
   {
-    id: 'leaf_sprite', name: '绿萝叶灵', species: 'leaf',
+    id: 'leaf_sprite', name: '萝萝', species: 'leaf',
     palette: { body: '#8FC08A', bodyLight: '#BFE0B0', bodyDark: '#5E9660', ink: '#4E7A50', cheek: '#F3B8AE', eye: '#3B4A3A', glow: '#DFF6C8' }
   },
   {
-    id: 'flower_bud', name: '向日葵团子', species: 'flower',
+    id: 'flower_bud', name: '葵葵', species: 'flower',
     palette: { body: '#F4C86A', bodyLight: '#FFE3A3', bodyDark: '#D9A23E', ink: '#B9832E', cheek: '#F1A79C', eye: '#4A3B2A', glow: '#FFF3C4' }
   },
   {
-    id: 'sapling', name: '松树苗苗', species: 'sapling',
+    id: 'sapling', name: '松果', species: 'sapling',
     palette: { body: '#7FB583', bodyLight: '#A9D6A6', bodyDark: '#4E8557', ink: '#3E6B47', cheek: '#F0B5AA', eye: '#37452F', glow: '#D6F0D2' }
   },
   {
-    id: 'mushroom', name: '发光蘑菇崽', species: 'mushroom',
+    id: 'mushroom', name: '菇菇', species: 'mushroom',
     palette: { body: '#E8928C', bodyLight: '#F7C1B8', bodyDark: '#C46E6C', ink: '#A85A58', cheek: '#F6B4AB', eye: '#4A3230', glow: '#FFE9A8' }
   },
   {
-    id: 'sprout', name: '小豆芽', species: 'sprout',
+    id: 'sprout', name: '芽芽', species: 'sprout',
     palette: { body: '#CFE2A4', bodyLight: '#E4EFC4', bodyDark: '#8EAE63', ink: '#718C4D', cheek: '#F4B8AE', eye: '#44502F', glow: '#F2F9D8' }
   },
   {
-    id: 'berry', name: '小莓果', species: 'berry',
+    id: 'berry', name: '莓莓', species: 'berry',
     palette: { body: '#F0707E', bodyLight: '#FFB3B8', bodyDark: '#C94F63', ink: '#A83C4E', cheek: '#FFC2C0', eye: '#4A2A30', glow: '#FFE0E4' }
   },
   {
-    id: 'clover', name: '四叶草', species: 'clover',
+    id: 'clover', name: '四叶', species: 'clover',
     palette: { body: '#63AD7F', bodyLight: '#B7E4B0', bodyDark: '#3F7A55', ink: '#2F5E40', cheek: '#F5B3AE', eye: '#2F4A3A', glow: '#DCF6D2' }
   },
   {
-    id: 'cactus', name: '仙人掌宝宝', species: 'cactus',
+    id: 'cactus', name: '棘棘', species: 'cactus',
     palette: { body: '#6FB8A2', bodyLight: '#B9E8D6', bodyDark: '#3F8676', ink: '#2F6B5D', cheek: '#F3B0A6', eye: '#2F4A44', glow: '#DFF8EC' }
   }
 ]
@@ -414,7 +420,13 @@ interface GardenPet {
   climbT: number
   /** 下次自动爬藤的模拟时间 ms */
   nextClimbAt: number
+  /** 规则反应气泡（规则编号 + 反应类型 + 台词 + 数值变化） */
+  bubble: { brief: ReactionBrief; until: number; tone: BubbleTone } | null
+  /** 最近一次命中的规则编号（调试/自检用） */
+  lastRuleId: string | null
 }
+
+type BubbleTone = 'pos' | 'neg' | 'calm' | 'tease'
 
 let cfg: PetConfig = DEFAULT_CONFIG
 let skinId = 'spring'
@@ -423,6 +435,8 @@ let animPaused = false
 let gardenSeed = 0
 let soloMode = false
 let particles = new ParticlePool(DEFAULT_CONFIG.particles.maxCount)
+/** 植物系性格规则会话（8 只固定档案 + 五项状态 + 上下文记忆，localStorage 持久化） */
+const rules = new PlantRulesSession()
 const linker = new AudioLinker()
 let renderer: PetRenderer | Pet3DRenderer | null = null
 
@@ -486,7 +500,8 @@ function makePet(def: PetDef, big: boolean, slot: number, x: number, y: number, 
     out: false, soloKey: `${def.id}#${slot}`,
     fxAt: 0, hoverFxAt: 0, orbitAt: 0, zzzAt: 0,
     climbMode: 'ground', climbVine: null, climbU: 1, climbDir: -1,
-    climbT: 0, nextClimbAt: 8000 + rng() * 40000
+    climbT: 0, nextClimbAt: 8000 + rng() * 40000,
+    bubble: null, lastRuleId: null
   }
 }
 
@@ -629,21 +644,291 @@ function relPos(e: MouseEvent): { x: number; y: number } {
 // 点击庆祝
 // ---------------------------------------------------------------------------
 
-function celebrate(p: GardenPet): void {
-  p.joy = 1
+function toneOfReaction(r: ReactionKind): BubbleTone {
+  if (r === 'resist' || r === 'avoid' || r === 'eyeRoll' || r === 'reluctant') return 'neg'
+  if (r === 'tease' || r === 'fulfilled' || r === 'conditional' || r === 'anxious') return 'tease'
+  if (r === 'indifferent' || r === 'tentative') return 'calm'
+  return 'pos'
+}
+
+/** 规则驱动的互动：判定 → 锁定唯一规则 → 部件表演（由渲染循环读 session 视图）→ 气泡（规则/反应/台词/数值） */
+function performAction(p: GardenPet, action: ActionId): void {
+  const nowMs = Date.now()
+  const d = rules.interact(p.def.species, action, nowMs)
+  const brief = briefOf(d)
+  const tone = toneOfReaction(d.reaction)
+  p.bubble = { brief, until: nowMs + 4600, tone }
+  p.lastRuleId = d.ruleId
   p.sleepT = 0
   p.blinkAge = -1
+
   const cx = p.x
   const cy = p.y - p.lift - 44 * p.scale
-  particles.emit('heart', cx, cy - 14, p.big ? 6 : 4, '#F3B8AE', 'float')
-  particles.emit('petal', cx, cy, p.big ? 7 : 4, '#F7C1B8', 'burst')
-  particles.emit('star', cx, cy, p.big ? 5 : 3, '#F5D97A', 'burst')
-  particles.emit('sparkle', cx, cy - 6, p.big ? 4 : 2, '#FFF0A8')
-  particles.emitRing(p.x, p.y + 4 * p.scale, '#FFF0A8')
-  playChime(p)
+  const react = d.reaction
+  if (tone === 'neg') {
+    p.joy = Math.min(p.joy, 0.12)
+    p.liftV = Math.min(p.liftV, 0)
+    particles.emit('sparkle', cx, cy - 20 * p.scale, p.big ? 3 : 2, '#C9D6C0', 'hover')
+    particles.emitRing(p.x, p.y + 4 * p.scale, '#C9D6C0')
+  } else if (tone === 'calm') {
+    p.joy = Math.min(p.joy, 0.18)
+    particles.emit('sparkle', cx + 16 * p.scale, cy - 28 * p.scale, 1, '#FFF3C4', 'hover')
+  } else {
+    p.joy = 1
+    p.liftV = Math.max(p.liftV, 130 + Math.random() * 50)
+    particles.emit('heart', cx, cy - 14, p.big ? 4 : 2, '#F3B8AE', 'float')
+    if (react === 'tease' || react === 'fulfilled') {
+      particles.emit('star', cx, cy, p.big ? 6 : 4, '#F5D97A', 'burst')
+      particles.emit('sparkle', cx, cy - 6, p.big ? 4 : 2, '#FFF0A8')
+    } else if (react === 'conditional' || react === 'anxious') {
+      particles.emit('star', cx, cy, p.big ? 4 : 3, '#F5D97A', 'burst')
+    } else {
+      particles.emit('petal', cx, cy, p.big ? 6 : 3, '#F7C1B8', 'burst')
+    }
+    particles.emitRing(p.x, p.y + 4 * p.scale, '#FFF0A8')
+    playChime(p)
+  }
+}
+
+/** 单击庆祝 / 旧接口兼容：按规则执行一次「抚摸」 */
+function celebrate(p: GardenPet): void {
+  performAction(p, 'pet')
+}
+
+function restPet(p: GardenPet): void {
+  const nowMs = Date.now()
+  const res = rules.rest(p.def.species, nowMs)
+  const brief: ReactionBrief = {
+    ruleId: 'REST',
+    reaction: 'tiredComply',
+    reactionLabel: '休息片刻',
+    name: PETS[rules.view(p.def.species, nowMs).petId]?.name ?? p.def.name,
+    line: '呼……歇一会儿，攒点力气。',
+    deltaText: fmtDelta(res.applied),
+    why: res.note,
+    pose: '舒舒服服坐好，伸了个小懒腰',
+    expression: '闭眼放松，缓慢呼吸',
+    plant: '叶片 / 花瓣 /  spores 慢慢舒展开'
+  }
+  p.bubble = { brief, until: nowMs + 4200, tone: 'calm' }
+  p.lastRuleId = 'REST'
+  p.joy = Math.max(p.joy, 0.5)
+  p.sleepT = 0
+  particles.emit('sparkle', p.x, p.y - p.lift - 70 * p.scale, 3, '#E8F6D8', 'hover')
+}
+
+function roundRectPath(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+  g.beginPath()
+  g.moveTo(x + r, y)
+  g.arcTo(x + w, y, x + w, y + h, r)
+  g.arcTo(x + w, y + h, x, y + h, r)
+  g.arcTo(x, y + h, x, y, r)
+  g.arcTo(x, y, x + w, y, r)
+  g.closePath()
+}
+
+/** 折行并限制行数：超出的末尾以「…」收束 */
+function wrapTextClamped(g: CanvasRenderingContext2D, text: string, maxW: number, maxLines: number): string[] {
+  const all = wrapText(g, text, maxW)
+  if (all.length <= maxLines) return all
+  const out = all.slice(0, maxLines)
+  const last = out[maxLines - 1]
+  out[maxLines - 1] = last.length > 1 ? last.slice(0, -1) + '…' : '…'
+  return out
+}
+
+/** 文案按最大宽度折行（中文逐字测量） */
+function wrapText(g: CanvasRenderingContext2D, text: string, maxW: number): string[] {
+  const lines: string[] = []
+  let cur = ''
+  for (const ch of text) {
+    const test = cur + ch
+    if (g.measureText(test).width > maxW && cur) {
+      lines.push(cur)
+      cur = ch
+    } else {
+      cur = test
+    }
+  }
+  if (cur) lines.push(cur)
+  return lines
+}
+
+const BUBBLE_TONE: Record<BubbleTone, { border: string; title: string; glow: string }> = {
+  pos: { border: '#8FBF8A', title: '#2F6B45', glow: 'rgba(143,191,138,0.20)' },
+  neg: { border: '#E0A08A', title: '#A64B3C', glow: 'rgba(224,160,138,0.20)' },
+  calm: { border: '#B7C7B0', title: '#5A6B58', glow: 'rgba(183,199,176,0.18)' },
+  tease: { border: '#E6BF6A', title: '#996515', glow: 'rgba(230,191,106,0.22)' }
+}
+
+interface BubbleLayout {
+  p: GardenPet
+  until: number
+  alpha: number
+  tone: { border: string; title: string; glow: string }
+  title: string
+  lineLines: string[]
+  deltaLines: string[]
+  whyLines: string[]
+  w: number
+  h: number
+  bx: number
+  by: number
+  below: boolean
+  lh: number
+  headerH: number
+}
+
+/** 规则互动气泡：规则编号 + 反应类型 + 台词 + 数值变化（解释为什么）——先量尺寸与首选位置 */
+function layoutReactionBubble(p: GardenPet, nowMs: number): BubbleLayout | null {
+  const b = p.bubble
+  if (!b || nowMs >= b.until) return null
+  const brief = b.brief
+  const age = b.until - nowMs
+  const alpha = age < 350 ? age / 350 : 1
+  const tone = BUBBLE_TONE[b.tone]
+  const maxW = soloMode ? 226 : 248
+  ctx.save()
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'middle'
+  ctx.font = '600 11px "Microsoft YaHei", system-ui, sans-serif'
+  const title = `${brief.name} · ${brief.reactionLabel}  [${brief.ruleId}]`
+  ctx.font = '10px "Microsoft YaHei", system-ui, sans-serif'
+  const contentW = maxW - 20
+  const deltaLine = `状态：${brief.deltaText}`
+  const lineLines = wrapText(ctx, brief.line, contentW)
+  const deltaLines = wrapText(ctx, deltaLine, contentW)
+  // 「为什么这样反应」：取判定说明里的命中条件（去掉标题前缀），最多两行
+  const reason = brief.why.includes('｜') ? brief.why.slice(brief.why.indexOf('｜') + 1) : brief.why
+  ctx.font = '9px "Microsoft YaHei", system-ui, sans-serif'
+  const whyLines = wrapTextClamped(ctx, `原因：${reason}`, contentW, 2)
+  const lh = 14
+  const headerH = 19
+  const h = 8 + headerH + lineLines.length * lh + deltaLines.length * 12 + whyLines.length * 11 + 6
+  ctx.font = '600 11px "Microsoft YaHei", system-ui, sans-serif'
+  const titleW = Math.min(maxW - 16, ctx.measureText(title).width + 22)
+  ctx.font = '10px "Microsoft YaHei", system-ui, sans-serif'
+  const bodyW = Math.max(...lineLines.map((l) => ctx.measureText(l).width), ...deltaLines.map((l) => ctx.measureText(l).width))
+  ctx.font = '9px "Microsoft YaHei", system-ui, sans-serif'
+  const whyW = Math.max(0, ...whyLines.map((l) => ctx.measureText(l).width))
+  ctx.restore()
+  const w = Math.max(titleW, Math.min(maxW, Math.max(bodyW, whyW) + 22))
+
+  const headY = p.y - p.lift - 150 * p.scale
+  const bx = clamp(p.x - w / 2, 6, Math.max(6, W - w - 6))
+  let by = headY - h - 8
+  let below = false
+  if (by < 6) {
+    by = headY + 10
+    below = true
+  }
+  by = clamp(by, 6, Math.max(6, H - h - 6))
+  return { p, until: b.until, alpha, tone, title, lineLines, deltaLines, whyLines, w, h, bx, by, below, lh, headerH }
+}
+
+/** 按排版结果绘制气泡（阴影底板 + 小尾巴 + 标题 + 台词 + 状态变化） */
+function paintReactionBubble(L: BubbleLayout): void {
+  const { p, alpha, tone, title, lineLines, deltaLines, whyLines, w, h, bx, by, below, lh, headerH } = L
+  ctx.save()
+  ctx.globalAlpha = alpha
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'middle'
+
+  // 阴影 + 底板
+  ctx.shadowColor = 'rgba(40, 58, 42, 0.22)'
+  ctx.shadowBlur = 10
+  ctx.shadowOffsetY = 2
+  ctx.fillStyle = 'rgba(255, 252, 243, 0.97)'
+  ctx.strokeStyle = tone.border
+  ctx.lineWidth = 1.3
+  roundRectPath(ctx, bx, by, w, h, 11)
+  ctx.fill()
+  ctx.shadowColor = 'transparent'
+  ctx.shadowOffsetY = 0
+  ctx.stroke()
+
+  // 小尾巴
+  const tailX = clamp(p.x, bx + 16, bx + w - 16)
+  const ty = below ? by : by + h
+  ctx.beginPath()
+  if (below) {
+    ctx.moveTo(tailX - 6, ty + 0.5)
+    ctx.lineTo(tailX, ty - 6.5)
+    ctx.lineTo(tailX + 6, ty + 0.5)
+  } else {
+    ctx.moveTo(tailX - 6, ty - 0.5)
+    ctx.lineTo(tailX, ty + 6.5)
+    ctx.lineTo(tailX + 6, ty - 0.5)
+  }
+  ctx.closePath()
+  ctx.fillStyle = 'rgba(255, 252, 243, 0.97)'
+  ctx.fill()
+  ctx.stroke()
+
+  // 标题条
+  ctx.font = '600 11px "Microsoft YaHei", system-ui, sans-serif'
+  ctx.fillStyle = tone.title
+  ctx.fillText(title, bx + 11, by + 8 + 9)
+
+  // 台词
+  let y = by + 8 + headerH + 4
+  ctx.font = '10px "Microsoft YaHei", system-ui, sans-serif'
+  ctx.fillStyle = '#3C4A3A'
+  for (const ln of lineLines) {
+    ctx.fillText(ln, bx + 11, y)
+    y += lh
+  }
+  // 数值变化
+  ctx.fillStyle = p.bubble?.tone === 'neg' ? '#B0553F' : p.bubble?.tone === 'tease' ? '#8A6A20' : '#4F7A56'
+  for (const ln of deltaLines) {
+    ctx.fillText(ln, bx + 11, y - 2)
+    y += 12
+  }
+  // 为什么这样反应（命中条件）
+  ctx.font = '9px "Microsoft YaHei", system-ui, sans-serif'
+  ctx.fillStyle = '#7E8A78'
+  for (const ln of whyLines) {
+    ctx.fillText(ln, bx + 11, y + 1)
+    y += 11
+  }
+  ctx.restore()
+}
+
+function drawBubbles(nowMs: number): void {
+  const items: BubbleLayout[] = []
+  for (const p of pets) {
+    if (p.out) continue
+    const L = layoutReactionBubble(p, nowMs)
+    if (L) items.push(L)
+  }
+  // 多只宠物在 4.6 秒内先后互动时：给每个气泡找不重叠的横向位置（新气泡优先占原位，旧的向两侧让位），
+  // 并且新气泡永远画在最上层，不会被相邻宠物后画的旧气泡盖住标题或台词。
+  if (items.length > 1) {
+    const gap = 4
+    const newestFirst = [...items].sort((a, b) => b.until - a.until)
+    const placed: BubbleLayout[] = []
+    for (const L of newestFirst) {
+      for (let pass = 0; pass < 8; pass++) {
+        const hit = placed.find((q) =>
+          L.bx < q.bx + q.w + gap && L.bx + L.w + gap > q.bx &&
+          L.by < q.by + q.h + gap && L.by + L.h + gap > q.by)
+        if (!hit) break
+        const right = hit.bx + hit.w + gap
+        const left = hit.bx - L.w - gap
+        const canR = right + L.w <= W - 6
+        const canL = left >= 6
+        if (canR && (!canL || Math.abs(right - L.bx) <= Math.abs(left - L.bx))) L.bx = right
+        else if (canL) L.bx = left
+        else break
+      }
+      placed.push(L)
+    }
+  }
+  for (const L of items) paintReactionBubble(L)
 }
 
 // ---------------------------------------------------------------------------
+// 交互事件// ---------------------------------------------------------------------------
 // 交互事件
 // ---------------------------------------------------------------------------
 
@@ -777,14 +1062,15 @@ api.onPetCommand('pet:switch', (detail) => {
     return
   }
   const p = pets.find((q) => q.def.id === id) ?? pets.find((q) => q.def.species === id)
-  if (p) celebrate(p)
+  // 「打个招呼」= 规则里的呼唤（call），按信任/耐心/连续次数判定真实反应
+  if (p) performAction(p, 'call')
 })
 
 api.onPetCommand('pet:shuffle', () => {
   if (soloMode) {
-    // 单宠小窗里没有"一批"可换：当作给它换个心情
+    // 单宠小窗里没有"一批"可换：当作逗它玩一下（规则判定）
     const p = pets[0]
-    if (p) celebrate(p)
+    if (p) performAction(p, 'play')
     particles.emit('sparkle', W / 2, H * 0.45, 10, '#FFF0A8', 'burst')
     return
   }
@@ -801,12 +1087,46 @@ api.onPetCommand('pet:skin', (detail) => {
 })
 
 api.onPetCommand('pet:feed', () => {
-  pets.forEach((p) => {
-    p.joy = 1
-    p.sleepT = 0
-    p.liftV = Math.max(p.liftV, 140 + Math.random() * 130)
-    particles.emit('heart', p.x, p.y - 54 * p.scale - p.lift, p.big ? 4 : 2, '#F7C1B8', 'float')
-  })
+  // 喂零食：每只按自己的饱腹阈值 / 连续次数 / 硬约束（饱食 ≥97 吃不下）判定
+  for (const p of pets) performAction(p, 'snack')
+})
+
+/** 规则互动指令（右键菜单「互动」/ 桌面漫游同步）：{ action, id?, species?, key?, all? } */
+api.onPetCommand('pet:action', (detail) => {
+  const payload = (detail && typeof detail === 'object' ? detail : {}) as {
+    action?: string
+    id?: string
+    species?: string
+    key?: string
+    all?: boolean
+  }
+  const action = payload.action || 'pet'
+  const nowMs = Date.now()
+  if (action === 'resetAll') {
+    rules.resetAll(nowMs)
+    for (const p of pets) {
+      p.bubble = null
+      p.lastRuleId = null
+      p.joy = 0
+    }
+    particles.emit('sparkle', W / 2, H * 0.42, 12, '#FFF0A8', 'burst')
+    return
+  }
+  let targets: GardenPet[]
+  if (soloMode) {
+    targets = pets.slice(0, 1)
+  } else if (payload.key) {
+    targets = pets.filter((q) => q.soloKey === payload.key)
+  } else if (payload.all) {
+    targets = [...pets]
+  } else {
+    targets = pets.filter((q) => q.def.id === payload.id || q.def.species === payload.species)
+  }
+  if (!targets.length) targets = pets.filter((q) => !q.out)
+  for (const p of targets) {
+    if (action === 'rest') restPet(p)
+    else performAction(p, action as ActionId)
+  }
 })
 
 api.onPetCommand('pet:pause-anim', (detail) => {
@@ -1169,6 +1489,7 @@ function render(t: number): void {
       0.3 + p.joy * 0.8 + (p.hover ? 0.22 : 0) + (smiling ? 0.2 : 0) + (p.dragging ? 0.2 : 0),
       0, 1
     )
+    const view = rules.view(p.def.species, Date.now())
     draws.push({
       def: p.def,
       x: p.x,
@@ -1187,7 +1508,14 @@ function render(t: number): void {
       alpha: 1,
       hovering: p.hover,
       dragging: p.dragging,
-      sleeping: sleeping && !p.dragging
+      sleeping: sleeping && !p.dragging,
+      plant: {
+        petId: view.petId,
+        reaction: view.reaction,
+        progress: view.progress,
+        profile: PETS[view.petId],
+        stats: view.stats
+      }
     })
   }
 
@@ -1217,6 +1545,8 @@ function frame(now: number): void {
   // 3D 渲染器不碰 2D 画布，粒子层需自行清屏，避免拖尾残影
   ctx.clearRect(0, 0, W, H)
   if (renderer) particles.draw(ctx)
+  // 规则反应气泡：规则编号 + 反应类型 + 台词 + 状态变化（压在粒子层之上）
+  if (!animPaused) drawBubbles(Date.now())
   requestAnimationFrame(frame)
 }
 
@@ -1256,6 +1586,30 @@ async function boot(): Promise<void> {
   else buildGarden(1)
   lastFrame = performance.now()
   requestAnimationFrame(frame)
+}
+
+// 调试 / 自动化验证接口：规则互动、会话快照、指定动作后的判定
+;(window as unknown as { __plantRules?: unknown }).__plantRules = {
+  session: rules,
+  interact: (species: string, action: string) => {
+    const p = pets.find((q) => q.def.species === species) ?? pets[0]
+    if (!p) return null
+    if (action === 'rest') { restPet(p); return { rest: true } }
+    performAction(p, action as ActionId)
+    return rules.currentDecision(p.def.species) ?? null
+  },
+  doAt: (species: string, action: ActionId, nowMs: number) => {
+    const p = pets.find((q) => q.def.species === species) ?? pets[0]
+    if (!p) return null
+    const d = rules.interact(species as never, action, nowMs)
+    p.bubble = { brief: briefOf(d), until: nowMs + 4600, tone: toneOfReaction(d.reaction) }
+    p.lastRuleId = d.ruleId
+    return d
+  },
+  restAt: (species: string, nowMs: number) => rules.rest(species as never, nowMs),
+  resetAll: () => rules.resetAll(),
+  bubbles: () => pets.map((p) => ({ name: p.def.name, species: p.def.species, ruleId: p.lastRuleId, bubble: p.bubble?.brief ?? null })),
+  activePet: (species: string) => rules.view(species as never, Date.now())
 }
 
 void boot()

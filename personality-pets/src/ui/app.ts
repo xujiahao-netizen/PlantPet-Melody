@@ -512,7 +512,7 @@ export function mountApp(root: HTMLElement): void {
       const r = RULE_BY_ID.get(rid)
       return !!r?.cooldown && (now - at) / 1000 < (r.cooldown ?? 0)
     })
-    const snackCount = m.recent.filter((r) => r.action === 'snack' && now - r.at <= 40_000 && now - r.at >= 0).length
+    const snackCount = m.recent.slice(-3).filter((r) => r.action === 'snack').length
     const parts: string[] = []
     parts.push(`<span class="mem-chip"><em>连续动作</em><b id="mem-streak">${streakTxt}</b></span>`)
     parts.push(`<span class="mem-chip"><em>总互动</em><b id="mem-total">${m.totalActions}</b></span>`)
@@ -522,7 +522,7 @@ export function mountApp(root: HTMLElement): void {
       parts.push(`<span class="mem-chip mem-special${m.companion > 0 ? ' is-hot' : ''}"><em>被忽略计数</em><b id="mem-companion">${m.companion}</b></span>`)
     }
     if (selected === 'natie') {
-      parts.push(`<span class="mem-chip mem-special${snackCount > 0 ? ' is-hot' : ''}"><em>近 40 秒零食</em><b id="mem-snack">${snackCount} 次</b></span>`)
+      parts.push(`<span class="mem-chip mem-special${snackCount > 0 ? ' is-hot' : ''}"><em>最近 3 次互动零食</em><b id="mem-snack">${snackCount} 次</b></span>`)
     }
     if (selected === 'naonao') {
       parts.push(`<span class="mem-chip mem-special"><em>无聊度</em><b id="mem-boredom">${fmtNum(m.boredom)}</b></span>`)
@@ -679,7 +679,7 @@ export function mountApp(root: HTMLElement): void {
     set('mem-cooldown', String(cooled.length))
     if (selected === 'tengteng') set('mem-companion', String(m.companion))
     if (selected === 'natie') {
-      const snackCount = m.recent.filter((r) => r.action === 'snack' && now - r.at <= 40_000 && now - r.at >= 0).length
+      const snackCount = m.recent.slice(-3).filter((r) => r.action === 'snack').length
       set('mem-snack', `${snackCount} 次`)
     }
     if (selected === 'naonao') {

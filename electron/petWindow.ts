@@ -88,7 +88,9 @@ export function createPetWindow(): BrowserWindow {
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      // 透明置顶窗容易被系统/其它宠物窗判定为被遮挡而限帧（实测单宠小窗降到 ~1.4fps，反应表演与气泡会卡顿）
+      backgroundThrottling: false
     }
   })
 
@@ -143,7 +145,9 @@ export function openSoloWindow(spec: SoloSpec): BrowserWindow | null {
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      // 透明置顶窗容易被系统/其它宠物窗判定为被遮挡而限帧（实测单宠小窗降到 ~1.4fps，反应表演与气泡会卡顿）
+      backgroundThrottling: false
     }
   })
 

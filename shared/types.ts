@@ -250,9 +250,19 @@ export const IPC = {
   PET_GET_BRIGHTNESS: 'pet:get-brightness',
   PET_BRIGHTNESS: 'pet:brightness',
   PET_BRIGHTNESS_PANEL: 'pet:brightness-panel',
+  /** 植物系性格规则快照：任一宠物窗口判定后广播给其余窗口（跨窗同步状态与记忆） */
+  PET_RULES_SYNC: 'pet:rules-sync',
+  /** 主窗口「宠物」面板：读取当前规则快照 / 指定互动动作（由主进程转发给当前生效的宠物窗口） */
+  PET_RULES_GET: 'pet:rules-get',
+  PET_PANEL_ACTION: 'pet:panel-action',
+  /** 最近一次规则判定的完整结果（含姿态 / 表情 / 植物器官 / 台词 / 前后状态 / 为什么），广播给主窗口面板 */
+  PET_RULES_DECISION: 'pet:rules-decision',
+  PET_DECISION_GET: 'pet:decision-get',
 
   // 桌面图标互动（桌面漫游模式）
   PET_DESKTOP_TOGGLE: 'pet:desktop-toggle',
+  PET_DESKTOP_MODE: 'pet:desktop-mode',
+  PET_DESKTOP_GET: 'pet:desktop-get',
   DESKTOP_HIT_TEST: 'desktop:hit-test',
   DESKTOP_ICONS_UPDATE: 'desktop:icons-update',
   DESKTOP_GET_ICONS: 'desktop:get-icons',

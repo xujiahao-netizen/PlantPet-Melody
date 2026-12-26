@@ -58,6 +58,8 @@ export type Delta = Partial<Record<StatKey | MeterKey, number>>
  *  - minStreak: 本次动作的连续次数（含本次）>= n
  *  - maxStreak: 本次动作的连续次数（含本次）<= n
  *  - recent:    互动前记忆里，最近 withinSec 秒内 target 动作已发生 >= min 次
+ *  - recentCount: 互动前记忆里，最近 last 次互动记录中 target 动作出现 >= min 次（不看时间，只看「最近三次互动内」）
+ *  - either:    满足其中任意一个子条件即可（子条件内部仍为「且」；与顶层其余字段仍是「且」关系）
  *  - sinceLastActionMinSec: 距该宠物上一次互动 >= n 秒（从未互动过时为 false）
  *  - minCompanion: 藤藤的被忽略计数 >= n
  *  - minBoredom/maxBoredom/minPlay/maxPlay: 闹闹的无聊度/玩耍满足度阈值
@@ -69,6 +71,8 @@ export interface Trigger {
   minStreak?: number
   maxStreak?: number
   recent?: { action: ActionId; min: number; withinSec: number }
+  recentCount?: { action: ActionId; min: number; last: number }
+  either?: Trigger[]
   sinceLastActionMinSec?: number
   minCompanion?: number
   minBoredom?: number

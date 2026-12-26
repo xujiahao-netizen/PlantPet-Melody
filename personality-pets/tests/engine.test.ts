@@ -199,7 +199,7 @@ describe('数值增减可见且与规则声明一致', () => {
     expect(d.applied).toEqual({ trust: -4, mood: -5, patience: -10 })
   })
 
-  it('年糕初始呼唤：无动于衷，心情不变、耐心 -2', () => {
+  it('四叶初始呼唤：无动于衷，心情不变、耐心 -2', () => {
     const e = new PetEngine({ now: T0 })
     const d = e.interact('niangao', 'call', T0)
     expect(d.ruleId).toBe('NIANG-CALL-03')
@@ -209,7 +209,7 @@ describe('数值增减可见且与规则声明一致', () => {
     expect(d.applied.mood).toBeUndefined()
   })
 
-  it('拿铁初始呼唤：翻白眼，信任 -1、耐心 -5、心情 -2，且姿态/表情/植物器官写明可见的翻白眼', () => {
+  it('莓莓初始呼唤：翻白眼，信任 -1、耐心 -5、心情 -2，且姿态/表情/植物器官写明可见的翻白眼', () => {
     const e = new PetEngine({ now: T0 })
     const d = e.interact('natie', 'call', T0)
     expect(d.ruleId).toBe('NATIE-CALL-04')
@@ -327,6 +327,29 @@ describe('判定上下文、缓存与隔离', () => {
     expect(evaluateTrigger({ sinceLastActionMinSec: 1 }, ctx).ok).toBe(false) // 从未互动
     expect(evaluateTrigger({ recent: { action: 'snack', min: 1, withinSec: 40 } }, ctx).ok).toBe(false)
     expect(evaluateTrigger({ system: 'asleep' }, ctx).ok).toBe(false)
+
+    // recentCount：只看最近 last 次互动记录，不看时间
+    const recentCtx = {
+      ...ctx,
+      memory: {
+        ...ctx.memory,
+        recent: [
+          { action: 'snack' as ActionId, at: T0 - 80_000, reaction: 'reluctant' as const, ruleId: 'NATIE-SNACK-05' },
+          { action: 'pet' as ActionId, at: T0 - 3000, reaction: 'reluctant' as const, ruleId: 'NATIE-PET-05' },
+          { action: 'call' as ActionId, at: T0 - 2000, reaction: 'eyeRoll' as const, ruleId: 'NATIE-CALL-06' },
+          { action: 'shake' as ActionId, at: T0 - 1000, reaction: 'eyeRoll' as const, ruleId: 'NATIE-SHAKE-06' }
+        ]
+      }
+    }
+    expect(evaluateTrigger({ recentCount: { action: 'snack', min: 1, last: 3 } }, recentCtx).ok).toBe(false)
+    expect(evaluateTrigger({ recentCount: { action: 'snack', min: 1, last: 4 } }, recentCtx).ok).toBe(true)
+    expect(evaluateTrigger({ recentCount: { action: 'snack', min: 1, last: 3 } }, ctx).ok).toBe(false)
+
+    // either：任一子条件满足即可，仍与顶层其余字段为「且」
+    expect(evaluateTrigger({ either: [{ minStats: { trust: 70 } }, { minStats: { trust: 50 } }] }, ctx).ok).toBe(true)
+    expect(evaluateTrigger({ either: [{ minStats: { trust: 70 } }, { minStats: { trust: 60 } }] }, ctx).ok).toBe(false)
+    expect(evaluateTrigger({ maxStreak: 1, either: [{ minStats: { trust: 70 } }, { maxStats: { trust: 55 } }] }, ctx).ok).toBe(true)
+    expect(evaluateTrigger({ maxStreak: 0, either: [{ minStats: { trust: 70 } }, { maxStats: { trust: 55 } }] }, ctx).ok).toBe(false)
   })
 
   it('tick 自然时间只按固定速率推进，且同一时刻重复 tick 不重复生效', () => {

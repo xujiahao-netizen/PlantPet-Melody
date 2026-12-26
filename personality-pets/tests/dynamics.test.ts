@@ -40,7 +40,7 @@ describe('长期一致性：重复动作疲劳升级 + 休息恢复 + 跨阈值�
     }
   })
 
-  it('年糕：连续 3 次无动于衷 → 第 4 次警觉回避；休息片刻后连续计数清零、耐心精力恢复，再次互动回落到无动于衷', () => {
+  it('四叶：连续 3 次无动于衷 → 第 4 次警觉回避；休息片刻后连续计数清零、耐心精力恢复，再次互动回落到无动于衷', () => {
     const e = new PetEngine({ now: T0 })
     const seq: Decision[] = []
     for (let i = 0; i < 4; i++) seq.push(e.interact('niangao', 'pet', T0 + i * 100))
@@ -104,7 +104,7 @@ describe('长期一致性：重复动作疲劳升级 + 休息恢复 + 跨阈值�
     expect(d.reaction).toBe('comply')
   })
 
-  it('小谨：信任 28 → 回避；信任 40 → 无动于衷观望；信任 52 → 试探靠近；信任 72 且耐心精力充足 → 顺从', () => {
+  it('芽芽：信任 28 / 40（<45）→ 警觉回避；信任 52 且耐心足 → 试探靠近；信任 72 且耐心精力充足 → 顺从；信任 72 但精力不足 → 回避', () => {
     const at = (trust: number) => {
       const e = engineWith('xiaojin', { trust, patience: 60, energy: 50 })
       return e.interact('xiaojin', 'pet', T0)
@@ -114,12 +114,23 @@ describe('长期一致性：重复动作疲劳升级 + 休息恢复 + 跨阈值�
     expect(d28.reaction).toBe('avoid')
 
     const d40 = at(40)
-    expect(d40.ruleId).toBe('XIAO-PET-07')
-    expect(d40.reaction).toBe('indifferent')
+    expect(d40.ruleId).toBe('XIAO-PET-01')
+    expect(d40.reaction).toBe('avoid')
+    expect(d40.explanation.matchedConditions.join('')).toContain('互动前信任 40 < 45')
+
+    // 边界：信任 45 且耐心 ≥40（安全感达标、环境安静）→ 试探靠近
+    const d45 = at(45)
+    expect(d45.ruleId).toBe('XIAO-PET-06')
+    expect(d45.reaction).toBe('tentative')
 
     const d52 = at(52)
     expect(d52.ruleId).toBe('XIAO-PET-06')
     expect(d52.reaction).toBe('tentative')
+
+    // 信任 60 但耐心 38（环境不安静 / 耐心不足 40）→ 无动于衷观望
+    const uneasy = engineWith('xiaojin', { trust: 60, patience: 38, energy: 50 }).interact('xiaojin', 'pet', T0)
+    expect(uneasy.ruleId).toBe('XIAO-PET-07')
+    expect(uneasy.reaction).toBe('indifferent')
 
     const d72 = at(72)
     expect(d72.ruleId).toBe('XIAO-PET-05')
@@ -130,25 +141,40 @@ describe('长期一致性：重复动作疲劳升级 + 休息恢复 + 跨阈值�
     expect(tired.reaction).toBe('avoid')
   })
 
-  it('小谨：小心试探的喂零食 + 温和梳理 + 休息，能把信任从 28 逐步养到试探阈值 50（正反馈回路可复现）', () => {
+  it('芽芽：低信任时可借「温和梳理 + 休息」把信任从 28 养到 45（试探阈值），再用小心试探的喂零食养到 ≥70 进入顺从', () => {
     const e = new PetEngine({ now: T0 })
     expect(e.getState('xiaojin').stats.trust).toBe(28)
     let t = T0
+    // 信任 <45：每次梳理命中 XIAO-BRUSH-04（信任 +2），中间休息清零连续计数
+    const warmRules: string[] = []
+    for (let i = 0; i < 9; i++) {
+      t += 12_000
+      const b = e.interact('xiaojin', 'brush', t)
+      warmRules.push(b.ruleId)
+      expect(b.reaction).toBe('avoid')
+      t += 500
+      e.rest('xiaojin', t)
+    }
+    expect(warmRules.every((r) => r === 'XIAO-BRUSH-04')).toBe(true)
+    expect(e.getState('xiaojin').stats.trust).toBe(46)
+
+    // 信任 46 ≥45 且耐心 ≥40 → 喂零食进入 XIAO-SNACK-05 试探靠近（每次信任 +3）
     const snacks: Decision[] = []
     for (let i = 0; i < 5; i++) {
       t += 12_000
       snacks.push(e.interact('xiaojin', 'snack', t))
     }
     expect(snacks.every((d) => d.reaction === 'tentative')).toBe(true)
-    expect(e.getState('xiaojin').stats.trust).toBe(43)
+    expect(snacks.every((d) => d.ruleId === 'XIAO-SNACK-05')).toBe(true)
+    expect(e.getState('xiaojin').stats.trust).toBe(61)
     // 吃饱后第 6 次递零食：无动于衷（饱食 ≥88），信任不再上涨
     t += 12_000
     const full = e.interact('xiaojin', 'snack', t)
     expect(full.ruleId).toBe('XIAO-SNACK-03')
     expect(full.reaction).toBe('indifferent')
-    expect(e.getState('xiaojin').stats.trust).toBe(43)
+    expect(e.getState('xiaojin').stats.trust).toBe(61)
 
-    // 每次只梳一下，中间休息片刻清掉连续计数：信任 43 → 45 → 49 → 53
+    // 每次只梳一下，中间休息片刻清掉连续计数：信任 61 → 65 → 69 → 73（试探 → 顺从阈值 70）
     const brushRules: string[] = []
     for (let i = 0; i < 3; i++) {
       t += 12_000
@@ -157,13 +183,18 @@ describe('长期一致性：重复动作疲劳升级 + 休息恢复 + 跨阈值�
       t += 500
       e.rest('xiaojin', t)
     }
-    expect(brushRules).toEqual(['XIAO-BRUSH-04', 'XIAO-BRUSH-06', 'XIAO-BRUSH-06'])
-    expect(e.getState('xiaojin').stats.trust).toBeGreaterThanOrEqual(50)
+    expect(brushRules).toEqual(['XIAO-BRUSH-06', 'XIAO-BRUSH-06', 'XIAO-BRUSH-06'])
+    expect(e.getState('xiaojin').stats.trust).toBe(73)
+    // 信任 ≥70、耐心 ≥45、精力 ≥30、非连续 → 安心顺从
+    t += 500
+    const comply = e.interact('xiaojin', 'pet', t)
+    expect(comply.ruleId).toBe('XIAO-PET-05')
+    expect(comply.reaction).toBe('comply')
   })
 })
 
 describe('上下文记忆与专属计量', () => {
-  it('藤藤的被忽略计数：每关注其他宠物一次 +1，做自己的互动即清零，且只影响它自己的记忆', () => {
+  it('萝萝的被忽略计数：每关注其他宠物一次 +1，做自己的互动即清零，且只影响它自己的记忆', () => {
     const e = new PetEngine({ now: T0 })
     expect(e.getState('tengteng').memory.companion).toBe(0)
     e.interact('molan', 'pet', T0 + 100)
@@ -184,7 +215,7 @@ describe('上下文记忆与专属计量', () => {
     expect(e.getState('kuikui').memory.totalActions).toBe(1)
   })
 
-  it('藤藤：companion=1 时呼唤已是焦虑讨好；companion=2 时抚摸也从亲近顺从切成焦虑讨好', () => {
+  it('萝萝：companion=1 时呼唤已是焦虑讨好；companion=2 时抚摸也从亲近顺从切成焦虑讨好', () => {
     const e1 = engineWith('tengteng', {}, { companion: 1 })
     const call = e1.interact('tengteng', 'call', T0)
     expect(call.ruleId).toBe('TENG-CALL-02')
@@ -202,9 +233,9 @@ describe('上下文记忆与专属计量', () => {
     expect(pet0.reaction).toBe('closeComply')
   })
 
-  it('拿铁：40 秒内喂过零食才可能勉强配合；超过 40 秒或耐心 <40 时仍然翻白眼（翻白眼条件优先）', () => {
+  it('莓莓：最近三次互动内喂过零食，或信任 ≥70 时才勉强配合；耐心 <40、连续 ≥2 次仍优先翻白眼', () => {
     const e = engineWith('natie', { trust: 55, patience: 60, satiety: 50, mood: 55, energy: 70 })
-    // 无近期零食记录 → 默认翻白眼
+    // 无零食记录且信任 55 <70 → 兜底翻白眼
     const pet0 = e.interact('natie', 'pet', T0)
     expect(pet0.ruleId).toBe('NATIE-PET-06')
     expect(pet0.reaction).toBe('eyeRoll')
@@ -214,25 +245,46 @@ describe('上下文记忆与专属计量', () => {
     expect(snack.ruleId).toBe('NATIE-SNACK-05')
     expect(snack.reaction).toBe('reluctant')
 
-    // 3 秒后抚摸 → 条件全满足（信任、耐心、未连续、40 秒内有零食）→ 勉强配合
+    // 4 秒后抚摸：最近三次互动内有零食记录 → 勉强配合（满足其一：信任 ≥70 或 最近 3 次互动内有零食）
     const pet1 = e.interact('natie', 'pet', T0 + 4000)
     expect(pet1.ruleId).toBe('NATIE-PET-05')
     expect(pet1.reaction).toBe('reluctant')
-    expect(pet1.explanation.matchedConditions.join('')).toContain('最近 40 秒内「喂零食」记录 1 次 ≥ 1 次')
+    const cond = pet1.explanation.matchedConditions.join('')
+    expect(cond).toContain('满足其一')
+    expect(cond).toContain('最近 3 次互动内「喂零食」记录 1 次 ≥ 1 次')
 
-    // 50 秒后再抚摸 → 零食记录已超过 40 秒 → 回到翻白眼
-    const pet2 = e.interact('natie', 'pet', T0 + 54_000)
-    expect(pet2.ruleId.startsWith('NATIE-PET-')).toBe(true)
-    expect(pet2.ruleId).not.toBe('NATIE-PET-05')
+    // 同一动作再摸（连续第 2 次）→ 翻白眼条件优先
+    const pet2 = e.interact('natie', 'pet', T0 + 5000)
+    expect(pet2.ruleId).toBe('NATIE-PET-03')
     expect(pet2.reaction).toBe('eyeRoll')
-    expect(pet2.ruleId).toBe('NATIE-PET-03') // 连续第 2 次抚摸，翻白眼规则优先
 
-    // 有近期零食但耐心 38（<40）→ 仍优先翻白眼
+    // 换动作绕过连续计数：此时最近三次互动为 [零食, 抚摸, 抚摸]，零食仍在窗口内 → 勉强配合
+    const call = e.interact('natie', 'call', T0 + 6000)
+    expect(call.ruleId).toBe('NATIE-CALL-05')
+    expect(call.reaction).toBe('reluctant')
+    // 再握手时最近三次互动已是 [抚摸, 抚摸, 呼唤]，零食被挤出窗口，信任 55 <70 → 回到翻白眼
+    const shake = e.interact('natie', 'shake', T0 + 7000)
+    expect(shake.ruleId).toBe('NATIE-SHAKE-06')
+    expect(shake.reaction).toBe('eyeRoll')
+    const shakeCond = shake.explanation.skipped.find((k) => k.ruleId === 'NATIE-SHAKE-05')
+    expect(shakeCond?.unmet.join('')).toContain('最近 3 次互动内「喂零食」记录 0 次 ≥ 1 次')
+
+    // 信任达到 70：即使最近三次互动里没有零食，也勉强配合
+    const rich = engineWith('natie', { trust: 72, patience: 60, satiety: 50, mood: 55, energy: 70 })
+    const byTrust = rich.interact('natie', 'pet', T0)
+    expect(byTrust.ruleId).toBe('NATIE-PET-05')
+    expect(byTrust.reaction).toBe('reluctant')
+    // 但连续第 2 次抚摸仍优先翻白眼
+    const again = rich.interact('natie', 'pet', T0 + 1000)
+    expect(again.ruleId).toBe('NATIE-PET-03')
+    expect(again.reaction).toBe('eyeRoll')
+
+    // 信任 ≥70 且有零食，但耐心 38（<40）→ 翻白眼条件优先
     const low = new PetEngine({
       now: T0,
       states: {
         natie: {
-          stats: { ...PETS.natie.initial, trust: 60, patience: 38, satiety: 50 },
+          stats: { ...PETS.natie.initial, trust: 72, patience: 38, satiety: 50 },
           memory: { ...createInitialMemory(), ...memoryWithSnack(T0, 5000) }
         }
       }
@@ -242,7 +294,7 @@ describe('上下文记忆与专属计量', () => {
     expect(pet3.reaction).toBe('eyeRoll')
   })
 
-  it('闹闹：逗玩把玩耍满足度 +26，累计跨过 68 后从游戏式挑衅切换到尽兴配合；精力见底改为顺从', () => {
+  it('菇菇：逗玩把玩耍满足度 +26，累计跨过 68 后从游戏式挑衅切换到尽兴配合；精力见底改为顺从', () => {
     const e = new PetEngine({ now: T0 })
     const plays: Decision[] = []
     for (let i = 0; i < 4; i++) plays.push(e.interact('naonao', 'play', T0 + i * 100))
@@ -268,7 +320,7 @@ describe('上下文记忆与专属计量', () => {
     expect(snack.reaction).toBe('indifferent')
   })
 
-  it('元宝：喂零食按饱食阈值递减响应（条件顺从 → 勉强配合 → 无动于衷）', () => {
+  it('松果：喂零食按饱食阈值递减响应（条件顺从 → 勉强配合 → 无动于衷）', () => {
     const e = new PetEngine({ now: T0 })
     const seq: Decision[] = []
     let t = T0
@@ -292,7 +344,7 @@ describe('上下文记忆与专属计量', () => {
     expect(seq[5].applied.satiety ?? 0).toBe(0)
   })
 
-  it('元宝：饿到饱食 <25 时会主动嗅你的手（试探靠近）', () => {
+  it('松果：饿到饱食 <25 时会主动嗅你的手（试探靠近）', () => {
     const e = engineWith('yuanbao', { satiety: 18 })
     const d = e.interact('yuanbao', 'pet', T0)
     expect(d.ruleId).toBe('YUANBAO-PET-01')
@@ -301,7 +353,7 @@ describe('上下文记忆与专属计量', () => {
 })
 
 describe('恢复机制与长期稳定性', () => {
-  it('自然时间流逝：耐心在 8 秒无互动后回升、饱食下降、闹闹无聊度随时间上涨', () => {
+  it('自然时间流逝：耐心在 8 秒无互动后回升、饱食下降、菇菇无聊度随时间上涨', () => {
     const e = new PetEngine({ now: T0 })
     e.interact('kuikui', 'call', T0)
     const before = e.getState('kuikui')

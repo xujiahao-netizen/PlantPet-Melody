@@ -9,6 +9,9 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { PetSpecies } from './PetRenderer'
+import type { PlantDrawInfo } from './PetRenderer'
+import { createStageRig, type StageRig } from './plant/stageRig'
+import { computeOrganPose } from './plant/rigModel'
 
 const MODEL_FILE: Record<PetSpecies, string> = {
   leaf: 'leaf3d.glb',  flower: 'sunflower.glb',
@@ -39,6 +42,8 @@ export interface DeskPetDraw {  id: string
   breath: number
   phase: number
   dragging?: boolean
+  /** 植物系规则视图：反应 + 进度 + 状态（驱动桌面漫游中的表情层与植物器官） */
+  plant?: PlantDrawInfo
 }
 
 interface Template {
@@ -62,6 +67,8 @@ export class DesktopPet3D {
   private brightness = 1
   /** 模型全部就绪后回调（用于截图/自检） */
   onReady?: () => void
+  /** 每只宠物挂载的植物部件骨架 */
+  private rigs = new Map<string, { rig: StageRig; species: PetSpecies }>()
 
   constructor(canvasId: string, width: number, height: number) {
     this.w = width
@@ -200,6 +207,7 @@ export class DesktopPet3D {
       this.nodes.set(draw.id, node)
     }
     if (node.userData.sp !== draw.species) {
+      this.disposeRig(draw.id)
       node.clear()
       node.userData.sp = draw.species
       node.userData.ready = false
@@ -214,6 +222,29 @@ export class DesktopPet3D {
       }
     }
     return node
+  }
+
+  private ensureRig(node: THREE.Group, d: DeskPetDraw): StageRig | null {
+    const info = d.plant
+    if (!info) return null
+    const hit = this.rigs.get(d.id)
+    if (hit && hit.species === d.species) {
+      if (hit.rig.root.parent !== node) node.add(hit.rig.root)
+      return hit.rig
+    }
+    if (hit) this.disposeRig(d.id)
+    const rig = createStageRig(info.petId, info.profile)
+    node.add(rig.root)
+    this.rigs.set(d.id, { rig, species: d.species })
+    return rig
+  }
+
+  private disposeRig(id: string): void {
+    const rec = this.rigs.get(id)
+    if (!rec) return
+    rec.rig.root.parent?.remove(rec.rig.root)
+    rec.rig.dispose()
+    this.rigs.delete(id)
   }
 
   private addContactShadow(node: THREE.Group): void {
@@ -254,10 +285,12 @@ export class DesktopPet3D {
     const alive = new Set(list.map((p) => p.id))
     for (const [id, node] of this.nodes) {
       if (!alive.has(id)) {
+        this.disposeRig(id)
         this.scene.remove(node)
         this.nodes.delete(id)
       }
     }
+    const time = performance.now() / 1000
     for (const d of list) {
       const node = this.ensureNode(d)
       if (!node.userData.ready) {
@@ -271,11 +304,19 @@ export class DesktopPet3D {
       node.scale.set(sx, sy, d.modelH)
       node.rotation.z = -d.tilt * (d.facing < 0 ? -1 : 1)
       node.rotation.y = (d.facing < 0 ? -1 : 1) * 0.16
+      if (d.plant) {
+        const rig = this.ensureRig(node, d)
+        if (rig) {
+          const pose = computeOrganPose(d.plant.petId, d.plant.reaction, d.plant.progress, time, d.plant.stats)
+          rig.update(pose, d.plant.reaction, d.plant.progress, time, d.plant.profile, true)
+        }
+      }
     }
     this.renderer.render(this.scene, this.camera)
   }
 
   dispose(): void {
+    for (const id of [...this.rigs.keys()]) this.disposeRig(id)
     this.renderer.dispose()
   }
 }

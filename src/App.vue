@@ -1,19 +1,39 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 import { usePlayerStore } from './stores/player'
 import { INSTRUMENT_LABELS, type Instrument } from '../shared/types'
 import PlayerBar from './components/PlayerBar.vue'
 import Playlist from './components/Playlist.vue'
 import SearchPanel from './components/SearchPanel.vue'
 import BackgroundFx from './components/BackgroundFx.vue'
+import PetPanel from './components/PetPanel.vue'
 
 const store = usePlayerStore()
-const activeTab = ref<'library' | 'search'>('library')
+const activeTab = ref<'library' | 'search' | 'pets'>('library')
 const instruments = Object.keys(INSTRUMENT_LABELS) as Instrument[]
 
 const api = window.plantPet
 
-onMounted(() => store.init())
+// 宠物形态：桌面漫游（图标大小、在整块桌面上活动）⇄ 草坪花园（底部浮窗里 8 只一排）
+const desktopOn = ref(true)
+let offDesktopMode: (() => void) | null = null
+
+onMounted(() => {
+  void store.init()
+  offDesktopMode = api.onDesktopMode?.((on) => { desktopOn.value = on }) ?? null
+  void api.desktopIsOn?.().then((on) => { desktopOn.value = on }).catch(() => {})
+})
+onUnmounted(() => offDesktopMode?.())
+
+/**
+ * 模式胶囊：
+ *  - 桌面漫游中 → 切到草坪花园（主进程会把主窗口收进托盘，草坪完整露出）
+ *  - 草坪花园中（主窗口打开时草坪会自动让位）→ 把主窗口收进托盘，草坪重新露出
+ */
+function switchMode(): void {
+  if (desktopOn.value) api.desktopToggle(false)
+  else api.closeToTray()
+}
 </script>
 
 <template>
@@ -26,6 +46,7 @@ onMounted(() => store.init())
         <span class="brand-sub">桌面宠物音乐</span>
       </div>
       <div class="win-actions">
+        <button class="mode-btn" :title="desktopOn ? '当前：桌面漫游（图标大小在桌面活动）→ 点击切到草坪花园' : '当前：草坪花园（主窗口打开时草坪自动让位）→ 点击把主窗口收进托盘，回到草坪'" @click="switchMode">{{ desktopOn ? '🖥 桌面漫游' : '🌿 草坪花园' }}</button>
         <button title="显示/隐藏宠物" @click="api.petToggle()">🐾</button>
         <button title="最小化" @click="api.minimize()">─</button>
         <button title="隐藏到托盘" @click="api.closeToTray()">□</button>
@@ -56,6 +77,9 @@ onMounted(() => store.init())
         <button :class="{ active: activeTab === 'search' }" @click="activeTab = 'search'">
           发现音乐
         </button>
+        <button :class="{ active: activeTab === 'pets' }" @click="activeTab = 'pets'">
+          宠物 · 性格 <span class="badge">8</span>
+        </button>
         <label class="featured-toggle">
           <input type="checkbox" v-model="store.showFeaturedOnly" />
           仅显示治愈推荐（≥8分）
@@ -63,6 +87,7 @@ onMounted(() => store.init())
       </div>
 
       <Playlist v-if="activeTab === 'library'" />
+      <PetPanel v-else-if="activeTab === 'pets'" />
       <SearchPanel v-else @switch-to-library="activeTab = 'library'" />
     </main>
 
@@ -103,7 +128,13 @@ onMounted(() => store.init())
 .brand-leaf { font-size: 22px; }
 .brand-name { font-size: 18px; font-weight: 700; color: var(--primary-dark); letter-spacing: 1px; text-shadow: 0 0 14px rgba(124,169,130,0.35); }
 .brand-sub { font-size: 12px; color: var(--text-soft); }
-.win-actions { display: flex; gap: 4px; -webkit-app-region: no-drag; }
+.win-actions { display: flex; gap: 4px; align-items: center; -webkit-app-region: no-drag; }
+.win-actions .mode-btn {
+  width: auto; padding: 0 10px; font-size: 12px; font-weight: 600;
+  display: inline-flex; align-items: center; gap: 4px;
+  background: var(--surface-2); color: var(--primary-dark); border-radius: 999px; height: 30px;
+}
+.win-actions .mode-btn:hover { background: var(--primary-soft); }
 .win-actions button {
   width: 34px; height: 34px; border-radius: 8px; font-size: 15px;
   color: var(--text-soft); transition: background .15s;

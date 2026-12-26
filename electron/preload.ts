@@ -38,12 +38,30 @@ export interface PlantPetApi {
   getDesktopIcons(): Promise<unknown>
   refreshDesktopIcons(): Promise<unknown>
   desktopOpenItem(idOrPath: string): Promise<{ ok: boolean; error?: string; icon?: unknown }>
+  /** 切换 桌面漫游(true) / 草坪花园(false)，不传则取反；主窗口标题栏按钮与托盘、右键菜单共用同一状态 */
+  desktopToggle(on?: boolean): void
+  desktopIsOn(): Promise<boolean>
+  onDesktopMode(cb: (on: boolean) => void): () => void
   onDesktopIcons(cb: (payload: unknown) => void): () => void
   onDesktopLayout(cb: (rect: { x: number; y: number; width: number; height: number }) => void): () => void
 
   // 模型亮度调试（0.55 ~ 1.9，默认 1.0；所有宠物窗口实时同步）
   setModelBrightness(v: number): void
   onModelBrightness(cb: (v: number) => void): () => void
+
+  /** 植物系性格规则快照：宠物窗口之间同步五项状态与上下文记忆 */
+  syncPlantRules(snapshot: string): void
+  onPlantRulesSync(cb: (snapshot: string) => void): () => void
+
+  /** 主窗口「宠物」面板：读取当前最新规则快照（空串表示尚无快照，按本地/初始状态显示） */
+  getPlantRulesSnapshot(): Promise<string>
+  /** 主窗口「宠物」面板：发起一次规则互动 { action, species?, all? }，由当前生效的宠物窗口判定并表演 */
+  panelPetAction(payload: { action: string; species?: string; all?: boolean }): void
+  /** 宠物窗口判定完成后广播「本次判定详情」（姿态/表情/植物器官/台词/前后状态/为什么），供主窗口面板展示 */
+  publishPlantDecision(json: string): void
+  onPlantDecision(cb: (json: string) => void): () => void
+  /** 主窗口面板读取主进程缓存的上一次判定详情 */
+  getPlantDecision(): Promise<string>
 
   // 应用
   minimize(): void
@@ -96,6 +114,13 @@ const api: PlantPetApi = {
   getDesktopIcons: () => ipcRenderer.invoke(IPC.DESKTOP_GET_ICONS),
   refreshDesktopIcons: () => ipcRenderer.invoke(IPC.DESKTOP_REFRESH_ICONS),
   desktopOpenItem: (idOrPath) => ipcRenderer.invoke(IPC.DESKTOP_OPEN_ITEM, idOrPath),
+  desktopToggle: (on) => ipcRenderer.send(IPC.PET_DESKTOP_TOGGLE, on),
+  desktopIsOn: () => ipcRenderer.invoke(IPC.PET_DESKTOP_GET).then((v: unknown) => !!v),
+  onDesktopMode: (cb) => {
+    const fn = (_e: unknown, on: boolean) => cb(!!on)
+    ipcRenderer.on(IPC.PET_DESKTOP_MODE, fn)
+    return () => ipcRenderer.removeListener(IPC.PET_DESKTOP_MODE, fn)
+  },
   onDesktopIcons: (cb) => {
     const fn = (_e: unknown, payload: unknown) => cb(payload)
     ipcRenderer.on(IPC.DESKTOP_ICONS_UPDATE, fn)
@@ -113,6 +138,22 @@ const api: PlantPetApi = {
     ipcRenderer.on(IPC.PET_BRIGHTNESS, fn)
     return () => ipcRenderer.removeListener(IPC.PET_BRIGHTNESS, fn)
   },
+
+  syncPlantRules: (snapshot) => ipcRenderer.send(IPC.PET_RULES_SYNC, snapshot),
+  onPlantRulesSync: (cb) => {
+    const fn = (_e: unknown, raw: unknown) => cb(typeof raw === 'string' ? raw : '')
+    ipcRenderer.on(IPC.PET_RULES_SYNC, fn)
+    return () => ipcRenderer.removeListener(IPC.PET_RULES_SYNC, fn)
+  },
+  getPlantRulesSnapshot: () => ipcRenderer.invoke(IPC.PET_RULES_GET).then((v: unknown) => (typeof v === 'string' ? v : '')),
+  panelPetAction: (payload) => ipcRenderer.send(IPC.PET_PANEL_ACTION, payload),
+  publishPlantDecision: (json) => ipcRenderer.send(IPC.PET_RULES_DECISION, json),
+  onPlantDecision: (cb) => {
+    const fn = (_e: unknown, raw: unknown) => cb(typeof raw === 'string' ? raw : '')
+    ipcRenderer.on(IPC.PET_RULES_DECISION, fn)
+    return () => ipcRenderer.removeListener(IPC.PET_RULES_DECISION, fn)
+  },
+  getPlantDecision: () => ipcRenderer.invoke(IPC.PET_DECISION_GET).then((v: unknown) => (typeof v === 'string' ? v : '')),
 
   minimize: () => ipcRenderer.send(IPC.APP_MINIMIZE),
   closeToTray: () => ipcRenderer.send(IPC.APP_CLOSE_TO_TRAY),

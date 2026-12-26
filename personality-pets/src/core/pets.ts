@@ -39,7 +39,7 @@ export const PETS: Record<PetId, PetProfile> = {
     likes: ['snack'],
     dislikes: ['pet', 'call', 'play'],
     look: { hair: '#57ab95', hairShade: '#2f6b5d', dress: '#b9e8d6', dressShade: '#3f8676', ribbon: '#f3b0a6', skin: '#fff1e4' },
-    asset: { model: '/models/cactus.glb', modelLabel: 'cactus.glb · 仙人掌宝宝', preview: '/assets/pets/cactus.png', previewSource: 'preview/cactus_new_preview.png', motif: '仙人掌尖刺、刺座与顶生粉花' },
+    asset: { model: '/models/cactus.glb', modelLabel: 'cactus.glb · 棘棘（仙人掌）', preview: '/assets/pets/cactus.png', previewSource: 'preview/cactus_new_preview.png', motif: '仙人掌尖刺、刺座与顶生粉花' },
     growth: [
       '默认（信任<55）：抚摸 / 呼唤 / 握手 / 梳理 / 逗玩 → 尖刺绷紧、抬臂挡开、后退（反抗 resist）。',
       '喂零食（吃软不吃硬）：默认别过脸却收下（傲娇默许 tsundere）；太饱或连续 ≥3 次 → 抱臂拒绝（无动于衷）。',
@@ -72,7 +72,7 @@ export const PETS: Record<PetId, PetProfile> = {
     likes: ['pet', 'call', 'shake', 'brush', 'play', 'snack'],
     dislikes: [],
     look: { hair: '#f0c258', hairShade: '#b9832e', dress: '#ffe3a3', dressShade: '#d9a23e', ribbon: '#f1a79c', skin: '#fff1e4' },
-    asset: { model: '/models/sunflower.glb', modelLabel: 'sunflower.glb · 向日葵团子', preview: '/assets/pets/flower.png', previewSource: 'preview/sunflower_preview.png', motif: '向日葵花盘与金色花瓣' },
+    asset: { model: '/models/sunflower.glb', modelLabel: 'sunflower.glb · 葵葵（向日葵）', preview: '/assets/pets/flower.png', previewSource: 'preview/sunflower_preview.png', motif: '向日葵花盘与金色花瓣' },
     growth: [
       '默认：主动靠近、把脸偏进你手心（顺从 comply）；高信任 + 高心情时转为更黏的亲近顺从。',
       '被冷落 ≥15 秒后再次互动：先低头委屈靠近再温和配合（试探靠近 tentative）。',
@@ -122,13 +122,13 @@ export const PETS: Record<PetId, PetProfile> = {
     archetype: '毒舌高冷型',
     personality: 'sardonic',
     personalityTitle: '毒舌高冷 · 翻白眼',
-    summary: '高自尊、低服从，重边界和等价交换，情绪不外放。脸上清晰可见地半眯眼、眼球上翻、侧瞥、嘴角下压、抬下巴扭头，同时抱臂；脸侧草莓发饰与绿叶轻轻一抖，叶片绝不会遮住眼睛。不采用激烈肢体反抗。',
+    summary: '高自尊、低服从，重边界和等价交换，情绪不外放。耐心低于 40 或连续抚摸达到 2 次时翻白眼；最近三次互动内喂过零食，或信任达到 70 时，才看心情勉强配合，但翻白眼条件仍优先。脸上清晰可见地半眯眼、眼球上翻、侧瞥、嘴角下压、抬下巴扭头，同时抱臂；脸侧草莓发饰与绿叶轻轻一抖，叶片绝不会遮住眼睛。不采用激烈肢体反抗。',
     dominant: 'eyeRoll',
     allowedReactions: ['eyeRoll', 'reluctant', 'avoid'],
     signatureMove: '脸上清晰可见地半眯眼、眼球上翻，随后侧瞥，嘴角下压，抬下巴扭头，同时抱起手臂；脸侧草莓发饰与绿叶轻轻一抖（叶片不遮眼）。',
     primaryTrigger: { id: 'patience-or-repeat', label: '耐心不足（<40）或连续打扰（≥2 次）' },
-    keyStat: { stat: 'satiety', label: '饱食', why: '等价交换：有零食 / 刚被喂过或高信任时，才会看心情勉强配合。' },
-    memoryFocus: '此前 40 秒内是否喂过零食（最近互动里的零食记录）与连续同动作次数；翻白眼条件始终优先于勉强配合。',
+    keyStat: { stat: 'satiety', label: '饱食', why: '等价交换：耐心 ≥40 且连续 ≤1 时，最近三次互动内喂过零食或信任 ≥70 才勉强配合；否则翻白眼。' },
+    memoryFocus: '最近三次互动记录里是否喂过零食（recentCount，last=3）与连续同动作次数；翻白眼条件（耐心 <40 或连续 ≥2）始终优先于勉强配合。',
     accent: '#C94F63',
     palette: { body: '#F0707E', bodyLight: '#FFB3B8', bodyDark: '#C94F63', ink: '#A83C4E', cheek: '#FFC2C0', eye: '#4A2A30', glow: '#FFE0E4' },
     initial: { trust: 44, mood: 52, patience: 46, energy: 70, satiety: 48 },
@@ -136,10 +136,10 @@ export const PETS: Record<PetId, PetProfile> = {
     likes: ['snack'],
     dislikes: ['pet', 'call', 'play'],
     look: { hair: '#ec7684', hairShade: '#a83c4e', dress: '#ffb3b8', dressShade: '#c94f63', ribbon: '#fff0f1', skin: '#fff1e4' },
-    asset: { model: '/models/strawberry.glb', modelLabel: 'strawberry.glb · 小莓果', preview: '/assets/pets/berry.png', previewSource: 'preview/strawberry_preview.png', motif: '草莓发饰、草莓叶与果形裙饰' },
+    asset: { model: '/models/strawberry.glb', modelLabel: 'strawberry.glb · 莓莓（草莓）', preview: '/assets/pets/berry.png', previewSource: 'preview/strawberry_preview.png', motif: '草莓发饰、草莓叶与果形裙饰' },
     growth: [
-      '默认（信任 <50、耐心 <40 或连续同动作 ≥2）：半眯眼、眼球上翻、侧瞥、抱臂（翻白眼 eyeRoll）。',
-      '信任 ≥50 且耐心 ≥40、近期喂过零食（40 秒内）：看心情勉强配合（reluctant）——但上面任一翻白眼条件仍优先。',
+      '默认（耐心 <40、连续同动作 ≥2、信任 <50 或兜底）：半眯眼、眼球上翻、侧瞥、抱臂（翻白眼 eyeRoll）。',
+      '耐心 ≥40 且连续 ≤1，且「最近三次互动内喂过零食」或「信任 ≥70」：看心情勉强配合（reluctant，NATIE-*-05）——耐心 <40 或连续 ≥2 的翻白眼条件仍优先；信任 <50 的翻白眼在无条件可用时（无零食且信任不足 70）生效。',
       '喂零食：信任 <50 先翻白眼怀疑动机；信任 ≥50 且未饱才勉强收下；饱食 ≥85 或连续喂 3 次又翻白眼。',
       '耐心 <22 且不被安抚：冷着脸退开半步（警觉回避 avoid）；休息片刻后回到原分支。'
     ]
@@ -154,13 +154,13 @@ export const PETS: Record<PetId, PetProfile> = {
     archetype: '谨慎敏感型',
     personality: 'cautious',
     personalityTitle: '谨慎敏感 · 安全优先',
-    summary: '高警觉、慢熟，容易受惊，安全感优先。信任不足时头顶两片嫩芽叶会唰地合拢，肩膀缩起躲到花盆后，只露出半张脸和一只眼；信任升到 36~49 会僵在原地观望，≥50 才探头试探。温柔规律的互动与安静等待能换到它慢慢靠近；它不会主动拍开或挑衅。',
+    summary: '高警觉、慢熟，容易受惊，安全感优先。信任低于 45，或连续逼近两次、遇到突然陌生动作用时，头顶两片嫩芽叶会唰地合拢，肩膀缩起躲到花盆后警觉回避；安全感达标（信任 ≥45）且环境安静（耐心 ≥40）时才探出叶尖试探靠近，信任 ≥70 且耐心、精力充足才安心配合。温柔规律的互动与安静等待能换到它慢慢靠近；它不会主动拍开或挑衅。',
     dominant: 'avoid',
     allowedReactions: ['avoid', 'tentative', 'comply', 'indifferent'],
     signatureMove: '头顶两片嫩芽叶唰地迅速合拢，肩膀缩起，后退半步，躲到花盆后只露出半张脸和一只眼睛；确认安全后才慢慢重新探出叶尖。',
     primaryTrigger: { id: 'trust-or-closeness', label: '信任不足或连续逼近' },
-    keyStat: { stat: 'trust', label: '信任', why: '信任低于 36 时默认警觉回避；36~49 时僵住观望（无动于衷）；信任 ≥50 才敢探出叶尖，信任 ≥70 才安心配合。' },
-    memoryFocus: '连续逼近次数（同动作连击）、耐心阈值 36 与精力 30；温和的梳理与投喂是建立信任的主要途径。',
+    keyStat: { stat: 'trust', label: '信任', why: '信任低于 45 时默认警觉回避；信任 ≥45 且耐心 ≥40（安全感达标、环境安静）才探出叶尖试探靠近；信任 ≥70 且耐心 ≥45、精力 ≥30 才安心配合（顺从）。' },
+    memoryFocus: '连续逼近次数（同动作连击）、信任阈值 45、耐心阈值 40 与精力 30；温和的梳理与投喂是建立信任的主要途径。',
     accent: '#718C4D',
     palette: { body: '#CFE2A4', bodyLight: '#E4EFC4', bodyDark: '#8EAE63', ink: '#718C4D', cheek: '#F4B8AE', eye: '#44502F', glow: '#F2F9D8' },
     initial: { trust: 28, mood: 46, patience: 54, energy: 60, satiety: 52 },
@@ -168,13 +168,12 @@ export const PETS: Record<PetId, PetProfile> = {
     likes: ['brush', 'snack'],
     dislikes: ['play', 'call'],
     look: { hair: '#c3dd97', hairShade: '#8eae63', dress: '#e4efc4', dressShade: '#718c4d', ribbon: '#f4b8ae', skin: '#fff1e4' },
-    asset: { model: '/models/bean.glb', modelLabel: 'bean.glb · 小豆芽', preview: '/assets/pets/sprout.png', previewSource: 'preview/bean_preview.png', motif: '头顶两片会合拢的嫩芽叶' },
+    asset: { model: '/models/bean.glb', modelLabel: 'bean.glb · 芽芽（豆芽）', preview: '/assets/pets/sprout.png', previewSource: 'preview/bean_preview.png', motif: '头顶两片会合拢的嫩芽叶' },
     growth: [
-      '默认（信任 <36、举动突然）：芽叶合拢、缩肩躲到花盆后（警觉回避 avoid）。',
-      '连续逼近 2 次 / 耐心 <36 / 精力 <30：继续回避，程度加重；连续 4 次抚摸会整个人缩进花盆后。',
-      '信任 36~49：僵在原地、芽叶半合，偷偷观察你，不躲也不靠近（无动于衷 indifferent）。',
-      '信任 ≥50 且安全：只探出半张脸、犹犹豫豫伸叶尖（试探靠近 tentative）；信任 ≥28 时喂零食就会小心试探。',
-      '信任 ≥70 且耐心、精力充足：允许靠近、安心闭眼（顺从 comply）；信任回落后退回原来分支。'
+      '默认（信任 <45、连续逼近 ≥2、耐心 <36 或精力 <30）：芽叶合拢、缩肩躲到花盆后（警觉回避 avoid）；连续 4 次抚摸会整个人缩进花盆后。',
+      '信任 <45 时喂零食也会先缩到花盆后回避（XIAO-SNACK-02）；温和梳理在低信任时从 XIAO-BRUSH-04 起步、每次 +2 信任，是建立信任的主要途径。',
+      '信任 ≥45 且耐心 ≥40（安全感达标、环境安静）：探出半张脸、犹犹豫豫伸叶尖（试探靠近 tentative）；耐心不足 40 时退回无动于衷观望（indifferent）。',
+      '信任 ≥70 且耐心 ≥45、精力 ≥30、非连续：允许靠近、安心闭眼（顺从 comply）；信任回落后退回原来分支。'
     ]
   },
 
@@ -201,7 +200,7 @@ export const PETS: Record<PetId, PetProfile> = {
     likes: ['pet', 'shake', 'brush'],
     dislikes: ['play'],
     look: { hair: '#79b97e', hairShade: '#4e7a50', dress: '#bfe0b0', dressShade: '#5e9660', ribbon: '#f3b8ae', skin: '#fff1e4' },
-    asset: { model: '/models/leaf3d.glb', modelLabel: 'leaf3d.glb · 绿萝叶灵', preview: '/assets/pets/leaf.png', previewSource: 'preview/leaf3d_preview.png', motif: '心形绿萝叶与腕部细藤' },
+    asset: { model: '/models/leaf3d.glb', modelLabel: 'leaf3d.glb · 萝萝（绿萝）', preview: '/assets/pets/leaf.png', previewSource: 'preview/leaf3d_preview.png', motif: '心形绿萝叶与腕部细藤' },
     growth: [
       '默认（companion=0）：抚摸 / 握手 / 梳理凑近贴贴（亲近顺从 closeComply）；呼唤 / 喂零食 / 逗玩带点求确认的黏人（焦虑讨好 anxious）。',
       '被忽略计数 ≥1：呼唤时细藤先缠衣角、小跑扑来；≥2 时抚摸 / 握手 / 梳理 / 喂零食 / 逗玩全部转为焦虑讨好。',
@@ -234,7 +233,7 @@ export const PETS: Record<PetId, PetProfile> = {
     likes: ['snack'],
     dislikes: ['call', 'pet'],
     look: { hair: '#6fa87a', hairShade: '#3e6b47', dress: '#a9d6a6', dressShade: '#4e8557', ribbon: '#f0b5aa', skin: '#fff1e4' },
-    asset: { model: '/models/pine.glb', modelLabel: 'pine.glb · 松树苗苗', preview: '/assets/pets/sapling.png', previewSource: 'preview/pine_preview.png', motif: '头顶松果与松针枝叶' },
+    asset: { model: '/models/pine.glb', modelLabel: 'pine.glb · 松果（松树）', preview: '/assets/pets/sapling.png', previewSource: 'preview/pine_preview.png', motif: '头顶松果与松针枝叶' },
     growth: [
       '喂零食：饱食 <68 → 条件顺从 conditional（松果与松针枝竖起、双手伸出）；68~84 → 勉强配合 reluctant；≥85 → 无动于衷 / 打哈欠。',
       '其他动作默认无动于衷（无利不起早，敷衍抬手）；饿到饱食 <25 时会凑近嗅你的手找吃的（试探靠近 tentative）。',
@@ -265,7 +264,7 @@ export const PETS: Record<PetId, PetProfile> = {
     likes: ['play'],
     dislikes: ['call', 'snack'],
     look: { hair: '#e58a86', hairShade: '#a85a58', dress: '#f7c1b8', dressShade: '#c46e6c', ribbon: '#ffe9a8', skin: '#fff1e4' },
-    asset: { model: '/models/mushroom.glb', modelLabel: 'mushroom.glb · 发光蘑菇崽', preview: '/assets/pets/mushroom.png', previewSource: 'preview/mushroom_preview.png', motif: '红底白斑伞盖与发光孢子' },
+    asset: { model: '/models/mushroom.glb', modelLabel: 'mushroom.glb · 菇菇（发光蘑菇）', preview: '/assets/pets/mushroom.png', previewSource: 'preview/mushroom_preview.png', motif: '红底白斑伞盖与发光孢子' },
     growth: [
       '默认（精力高、玩得不够）：抢刷子 / 抢零食 / 躲门后探头 / 轻点手跳开（游戏式挑衅 tease）。',
       '逗玩 1 次：玩耍满足度 +26；累计 ≥68 后转为尽兴配合 fulfilled，主动乖乖坐下休息。',

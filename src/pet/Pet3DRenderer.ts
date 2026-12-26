@@ -13,6 +13,8 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { PetConfig } from '../../shared/types'
 import type { PetDraw, GardenEnv, PetSpecies } from './PetRenderer'
+import { createStageRig, type StageRig } from './plant/stageRig'
+import { computeOrganPose } from './plant/rigModel'
 
 /** 物种 → GLB 文件名（public/models 下） */
 const MODEL_FILE: Record<PetSpecies, string> = {
@@ -83,6 +85,8 @@ export class Pet3DRenderer {
   private idle = new Map<string, IdleState>()
   /** 接触阴影贴图（懒创建，所有宠物共用） */
   private shadowTex: THREE.CanvasTexture | null = null
+  /** 每只宠物挂载的植物系部件骨架（表情层 + 植物器官）；与节点同生命周期 */
+  private rigs = new Map<string, { rig: StageRig; species: PetSpecies }>()
 
   constructor(_ctx: CanvasRenderingContext2D, width: number, height: number, cfg: PetConfig) {
     this.w = width
@@ -423,6 +427,7 @@ export class Pet3DRenderer {
       this.nodes.set(draw.def.id, node)
     }
     if (node.userData.sp !== draw.def.species) {
+      this.disposeRig(draw.def.id)
       node.clear()
       node.userData.sp = draw.def.species
       node.userData.ready = false
@@ -440,6 +445,35 @@ export class Pet3DRenderer {
       }
     }
     return node
+  }
+
+  /** 取得/创建该宠物的植物部件骨架；不依赖模型加载，待机即可显示中性表情层 */
+  private ensureRig(node: THREE.Group, draw: PetDraw): StageRig | null {
+    const info = draw.plant
+    if (!info) return null
+    const hit = this.rigs.get(draw.def.id)
+    if (hit && hit.species === draw.def.species) {
+      // 单宠小窗每帧会重建节点，骨架复用但需要重新挂到新节点上
+      if (hit.rig.root.parent !== node) node.add(hit.rig.root)
+      return hit.rig
+    }
+    if (hit) this.disposeRig(draw.def.id)
+    const rig = createStageRig(info.petId, info.profile)
+    node.add(rig.root)
+    this.rigs.set(draw.def.id, { rig, species: draw.def.species })
+    return rig
+  }
+
+  private disposeRig(id: string): void {
+    const rec = this.rigs.get(id)
+    if (!rec) return
+    rec.rig.root.parent?.remove(rec.rig.root)
+    rec.rig.dispose()
+    this.rigs.delete(id)
+  }
+
+  private disposeAllRigs(): void {
+    for (const id of [...this.rigs.keys()]) this.disposeRig(id)
   }
 
   private applyNode(draw: PetDraw, env: GardenEnv): void {
@@ -471,6 +505,18 @@ export class Pet3DRenderer {
     // 绕 y 小幅转动（东张西望），不翻到背面
     node.rotation.y = idle.yaw
 
+    // 植物系规则表演：表情层（含翻白眼）+ 物种植物器官部件（尖刺/花瓣/心形叶/草莓/嫩芽/细藤/松果/孢子）
+    if (draw.plant) {
+      const rig = this.ensureRig(node, draw)
+      if (rig) {
+        const { petId, reaction, progress, profile, stats } = draw.plant
+        const pose = computeOrganPose(petId, reaction, progress, env.time, stats)
+        // 表情层正面可见性：绕 y 角度小于约 83° 时面片仍朝向相机
+        const faceVisible = Math.cos(node.rotation.y) > 0.12
+        rig.update(pose, reaction, progress, env.time, profile, faceVisible)
+      }
+    }
+
     // 发光：材质在多只宠物间共享，不能逐只改 emissive（会互相污染且占显存）。
     // 这里不修改材质，保留 env 参数兼容接口；粒子层（2D canvas）已承担发光氛围。
     void env
@@ -479,7 +525,8 @@ export class Pet3DRenderer {
   /** 待机小动作：没人动它们时轮流摆出，被悬停/拖拽时暂停 */
   private tickIdle(draw: PetDraw, t: number): { tilt: number; yaw: number; lift: number; sy: number } {
     const zero = { tilt: 0, yaw: 0, lift: 0, sy: 1 }
-    if (draw.hovering || draw.dragging) return zero
+    // 正在表演规则反应 / 被悬停 / 被拖拽时停掉随机待机小动作，让表情与器官看清
+    if (draw.hovering || draw.dragging || draw.plant?.reaction) return zero
 
     let st = this.idle.get(draw.def.id)
     if (!st) {
@@ -578,6 +625,7 @@ export class Pet3DRenderer {
     const alive = new Set(pets.map((p) => p.def.id))
     for (const [id, node] of this.nodes) {
       if (!alive.has(id)) {
+        this.disposeRig(id)
         this.scene.remove(node)
         this.nodes.delete(id)
       }
@@ -589,6 +637,7 @@ export class Pet3DRenderer {
   /** 单宠小窗：透明背景只画一只 */
   drawSolo(pet: PetDraw, env: GardenEnv): void {
     for (const [id, node] of this.nodes) {
+      if (id !== pet.def.id) this.disposeRig(id)
       this.scene.remove(node)
       this.nodes.delete(id)
     }

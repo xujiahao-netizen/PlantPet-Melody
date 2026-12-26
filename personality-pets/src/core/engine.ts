@@ -277,6 +277,23 @@ export function evaluateTrigger(trigger: Trigger, ctx: EvalContext): TriggerEval
       ok: count >= min
     })
   }
+  if (trigger.recentCount) {
+    const { action: a, min, last } = trigger.recentCount
+    const tail = memory.recent.slice(-Math.max(1, Math.floor(last)))
+    const count = tail.filter((r) => r.action === a).length
+    checks.push({
+      text: `最近 ${last} 次互动内「${ACTIONS[a].label}」记录 ${count} 次 ≥ ${min} 次（互动前记忆）`,
+      ok: count >= min
+    })
+  }
+  if (trigger.either && trigger.either.length > 0) {
+    const evals = trigger.either.map((alt) => evaluateTrigger(alt, ctx))
+    const text =
+      '满足其一：' +
+      evals.map((ev) => `〔${ev.checks.map((c) => c.text).join(' 且 ')}〕`).join(' 或 ') +
+      `（当前${evals.some((e) => e.ok) ? '满足' : '均不满足'}）`
+    checks.push({ text, ok: evals.some((e) => e.ok) })
+  }
   if (trigger.sinceLastActionMinSec !== undefined) {
     const gap = memory.lastActionAt === null ? null : (nowMs - memory.lastActionAt) / 1000
     checks.push({

@@ -19,6 +19,9 @@ import { buildDesktopIcons, getLastDesktopIcons, openDesktopItem } from './deskt
 let desktopWindow: BrowserWindow | null = null
 let desktopMode = true
 let desktopPetsHidden = false
+/** 主窗口正在前台显示时，草坪浮窗暂时收起，避免半透明草坪盖住曲库/宠物面板；主窗口收起后自动放回 */
+let gardenTucked = false
+let modeChangeHook: ((on: boolean) => void) | null = null
 let watcherTimer: NodeJS.Timeout | null = null
 let refreshing = false
 let lastSignature = ''
@@ -157,23 +160,74 @@ export function stopDesktopIconWatcher(): void {
   }
 }
 
+/** 统一决定草坪浮窗此刻是否显示（桌面漫游 / 隐藏宠物 / 让位主窗口 三种情况都收起） */
+function applyGardenVisibility(): void {
+  const garden = getPetWindow()
+  if (!garden || garden.isDestroyed()) return
+  if (desktopMode || desktopPetsHidden || gardenTucked) {
+    if (garden.isVisible()) garden.hide()
+  } else if (!garden.isVisible()) {
+    garden.showInactive()
+  }
+}
+
+let tuckPeekTimer: NodeJS.Timeout | null = null
+
+/** 主窗口显示/收起时由主进程调用：草坪浮窗给主窗口让位 */
+export function setGardenTucked(tucked: boolean): void {
+  const on = !!tucked
+  if (gardenTucked === on) return
+  gardenTucked = on
+  if (tuckPeekTimer) {
+    clearTimeout(tuckPeekTimer)
+    tuckPeekTimer = null
+  }
+  applyGardenVisibility()
+}
+
+/**
+ * 草坪花园处于「让位主窗口」状态时，主窗口面板发起互动 → 临时把草坪浮窗露出来几秒，
+ * 让宠物的表演与气泡看得见，表演结束后自动再收回（桌面漫游模式 / 未让位时无操作）。
+ */
+export function peekGarden(ms = 4700): void {
+  if (desktopMode || desktopPetsHidden || !gardenTucked) return
+  const garden = getPetWindow()
+  if (!garden || garden.isDestroyed()) return
+  if (!garden.isVisible()) garden.showInactive()
+  if (tuckPeekTimer) clearTimeout(tuckPeekTimer)
+  tuckPeekTimer = setTimeout(() => {
+    tuckPeekTimer = null
+    applyGardenVisibility()
+  }, ms)
+}
+
+/** 主进程挂钩：模式切到草坪花园时可把主窗口收进托盘（避免主窗口盖住刚放出来的草坪） */
+export function setDesktopModeHook(fn: ((on: boolean) => void) | null): void {
+  modeChangeHook = fn
+}
+
 /** 切换 桌面漫游 <-> 草坪花园（互斥显示，避免同一批宠物出现两份） */
 export function setDesktopMode(on: boolean): void {
   desktopMode = !!on
-  const garden = getPetWindow()
   const overlay = desktopWindow
   if (desktopMode) {
-    garden?.hide()
     if (overlay && !overlay.isDestroyed()) {
       if (!desktopPetsHidden) overlay.showInactive()
       void refreshAndPushIcons(true)
     }
-  } else {
-    if (overlay && !overlay.isDestroyed()) {
-      overlay.hide()
-      setOverlayInteractive(false)
-    }
-    if (garden && !garden.isDestroyed() && !desktopPetsHidden) garden.showInactive()
+  } else if (overlay && !overlay.isDestroyed()) {
+    overlay.hide()
+    setOverlayInteractive(false)
+  }
+  applyGardenVisibility()
+  // 通知主窗口等界面更新模式按钮（托盘 / 右键菜单切换时也能同步）
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (!w.isDestroyed()) w.webContents.send(IPC.PET_DESKTOP_MODE, desktopMode)
+  }
+  try {
+    modeChangeHook?.(desktopMode)
+  } catch {
+    /* 钩子异常不影响模式切换 */
   }
 }
 
@@ -196,7 +250,7 @@ export function setAllPetsHidden(hidden: boolean): void {
       overlay.hide()
       setOverlayInteractive(false)
     }
-    if (desktopMode) garden?.hide()
+    applyGardenVisibility()
     return
   }
   if (desktopMode) {
@@ -204,9 +258,8 @@ export function setAllPetsHidden(hidden: boolean): void {
       overlay.showInactive()
       void refreshAndPushIcons(true)
     }
-  } else {
-    garden?.showInactive()
   }
+  applyGardenVisibility()
 }
 
 export function registerDesktopPetIpc(): void {
@@ -230,4 +283,5 @@ export function registerDesktopPetIpc(): void {
     if (typeof on === 'boolean') setDesktopMode(on)
     else toggleDesktopMode()
   })
+  ipcMain.handle(IPC.PET_DESKTOP_GET, () => desktopMode)
 }

@@ -36,7 +36,8 @@ import {
   isDesktopMode,
   refreshAndPushIcons,
   setAllPetsHidden,
-  setDesktopMode
+  setDesktopMode,
+  peekGarden
 } from './desktopPetWindow'
 
 /** 安全获取宠物窗口（可能尚未创建） */
@@ -46,14 +47,24 @@ function getPetWindowSafe() {
 
 /** 右键菜单里"单独拿出来养"的物种目录（与 PetConfig.json 的 8 个物种一致） */
 const SOLO_CATALOG: Array<{ id: string; species: string; name: string; label: string; big: boolean }> = [
-  { id: 'leaf_sprite', species: 'leaf', name: '绿萝叶灵', label: '🌿 绿萝叶灵', big: true },
-  { id: 'flower_bud', species: 'flower', name: '向日葵团子', label: '🌻 向日葵团子', big: true },
-  { id: 'sapling', species: 'sapling', name: '松树苗苗', label: '🌲 松树苗苗', big: true },
-  { id: 'mushroom', species: 'mushroom', name: '发光蘑菇崽', label: '🍄 发光蘑菇崽', big: true },
-  { id: 'sprout', species: 'sprout', name: '小豆芽', label: '🌱 小豆芽', big: false },
-  { id: 'berry', species: 'berry', name: '小莓果', label: '🍓 小莓果', big: false },
-  { id: 'clover', species: 'clover', name: '四叶草', label: '🍀 四叶草', big: false },
-  { id: 'cactus', species: 'cactus', name: '仙人掌宝宝', label: '🌵 仙人掌宝宝', big: false }
+  { id: 'leaf_sprite', species: 'leaf', name: '萝萝', label: '🌿 萝萝（绿萝）', big: true },
+  { id: 'flower_bud', species: 'flower', name: '葵葵', label: '🌻 葵葵（向日葵）', big: true },
+  { id: 'sapling', species: 'sapling', name: '松果', label: '🌲 松果（松树）', big: true },
+  { id: 'mushroom', species: 'mushroom', name: '菇菇', label: '🍄 菇菇（发光蘑菇）', big: true },
+  { id: 'sprout', species: 'sprout', name: '芽芽', label: '🌱 芽芽（豆芽）', big: false },
+  { id: 'berry', species: 'berry', name: '莓莓', label: '🍓 莓莓（草莓）', big: false },
+  { id: 'clover', species: 'clover', name: '四叶', label: '🍀 四叶（四叶草）', big: false },
+  { id: 'cactus', species: 'cactus', name: '棘棘', label: '🌵 棘棘（仙人掌）', big: false }
+]
+
+/** 植物系性格规则：六种互动 + 休息片刻 + 重置全部（发送 pet:action 到对应宠物窗口，由规则引擎判定） */
+const INTERACTION_ACTIONS: Array<{ action: string; label: string }> = [
+  { action: 'pet', label: '🤚 抚摸' },
+  { action: 'call', label: '📣 呼唤' },
+  { action: 'shake', label: '🤝 握手' },
+  { action: 'brush', label: '🪮 梳理叶片' },
+  { action: 'snack', label: '🍬 喂零食' },
+  { action: 'play', label: '🪶 逗玩' }
 ]
 
 interface IpcDeps {
@@ -113,6 +124,58 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.on(IPC.PET_SET_BRIGHTNESS, (_e, v: unknown) => applyBrightness(v))
   ipcMain.handle(IPC.PET_GET_BRIGHTNESS, () => currentBrightness)
 
+  // —— 植物系性格规则快照：任一窗口判定后广播给其它宠物窗口与主窗口面板（花园 / 单宠 / 桌面漫游状态一致） ——
+  let lastRulesRaw = ''
+  ipcMain.on(IPC.PET_RULES_SYNC, (e, raw: unknown) => {
+    if (typeof raw !== 'string' || raw.length > 400_000) return
+    lastRulesRaw = raw
+    const sender = e.sender
+    const relay = (wc: Electron.WebContents | undefined | null) => {
+      if (wc && !wc.isDestroyed() && wc !== sender) wc.send(IPC.PET_RULES_SYNC, raw)
+    }
+    relay(getPetWindowSafe()?.webContents)
+    for (const w of getSoloWindows()) relay(w.webContents)
+    relay(getDesktopPetWindow()?.webContents)
+    relay(deps.getMainWindow()?.webContents)
+  })
+  ipcMain.handle(IPC.PET_RULES_GET, () => lastRulesRaw)
+
+  // —— 最近一次判定详情（姿态 / 表情 / 植物器官 / 台词 / 前后状态 / 为什么）：广播给主窗口面板 ——
+  let lastDecisionRaw = ''
+  ipcMain.on(IPC.PET_RULES_DECISION, (e, raw: unknown) => {
+    if (typeof raw !== 'string' || raw.length > 200_000) return
+    lastDecisionRaw = raw
+    const sender = e.sender
+    const relay = (wc: Electron.WebContents | undefined | null) => {
+      if (wc && !wc.isDestroyed() && wc !== sender) wc.send(IPC.PET_RULES_DECISION, raw)
+    }
+    relay(getPetWindowSafe()?.webContents)
+    for (const w of getSoloWindows()) relay(w.webContents)
+    relay(getDesktopPetWindow()?.webContents)
+    relay(deps.getMainWindow()?.webContents)
+  })
+  ipcMain.handle(IPC.PET_DECISION_GET, () => lastDecisionRaw)
+
+  /**
+   * 主窗口「宠物」面板发起互动：由当前生效的宠物窗口（桌面漫游时是桌面漫游窗，否则是花园窗）执行判定与表演，
+   * 判定结果照常通过 PET_RULES_SYNC 广播回来，面板实时刷新；只发给一个窗口，避免同一动作被重复结算。
+   */
+  ipcMain.on(IPC.PET_PANEL_ACTION, (_e, raw: unknown) => {
+    const payload = (raw && typeof raw === 'object' ? raw : {}) as { action?: string; species?: string; all?: boolean }
+    const action = typeof payload.action === 'string' && payload.action ? payload.action : 'pet'
+    const detail: Record<string, unknown> = { action }
+    if (payload.all) detail.all = true
+    else if (payload.species) detail.species = payload.species
+    const desktopWin = getDesktopPetWindow()
+    const gardenWin = getPetWindowSafe()
+    const desktopReady = !!desktopWin && !desktopWin.isDestroyed()
+    const gardenReady = !!gardenWin && !gardenWin.isDestroyed()
+    const target = isDesktopMode() ? (desktopReady ? desktopWin : gardenWin) : (gardenReady ? gardenWin : desktopWin)
+    if (target && !target.isDestroyed()) target.webContents.send('pet:action', detail)
+    // 草坪花园给主窗口让位时：临时露出几秒看反应，结束后自动收回
+    peekGarden()
+  })
+
   /** 右键菜单里的亮度调节项：调亮/调暗/恢复默认（每次 ±0.1）+ 打开滑块面板 */
   const brightnessMenuItems = (panelSender?: Electron.WebContents): Electron.MenuItemConstructorOptions[] => {
     const items: Electron.MenuItemConstructorOptions[] = [
@@ -126,6 +189,14 @@ export function registerIpc(deps: IpcDeps): void {
     return items
   }
 
+  /** 右键「互动」子菜单：点一项即对目标宠物执行一次规则判定 */
+  const interactionMenuItems = (send: (action: string) => void): Electron.MenuItemConstructorOptions[] => [
+    ...INTERACTION_ACTIONS.map((a) => ({ label: a.label, click: () => send(a.action) })),
+    { label: '😴 休息片刻', click: () => send('rest') },
+    { type: 'separator' as const },
+    { label: '♻ 重置全部状态与记忆', click: () => send('resetAll') }
+  ]
+
   ipcMain.on(IPC.PET_CONTEXT_MENU, (e, raw: unknown) => {
     const win = BrowserWindow.fromWebContents(e.sender)
     if (!win || win.isDestroyed()) return
@@ -133,9 +204,15 @@ export function registerIpc(deps: IpcDeps): void {
 
     // —— 桌面漫游（图标互动）模式下的右键菜单 ——
     if (payload.desktop) {
+      const desktopTarget = { id: payload.id, species: payload.species, name: payload.name }
       const template: Electron.MenuItemConstructorOptions[] = [
         { label: '🖥 刷新桌面图标', click: () => { void refreshAndPushIcons(true) } },
         { label: '🌿 切换到草坪花园', click: () => setDesktopMode(false) },
+        {
+          label: `🎮 互动${payload.name ? `「${payload.name}」` : ''}`,
+          submenu: interactionMenuItems((action) => win.webContents.send('pet:action', { ...desktopTarget, action }))
+        },
+        { label: '✨ 全员打个招呼（呼唤）', click: () => win.webContents.send('pet:switch', 'all') },
         { type: 'separator' },
         { label: '暂停/恢复动画', click: () => setAnimPaused(!animPaused) },
         ...brightnessMenuItems(win.webContents),
@@ -158,8 +235,12 @@ export function registerIpc(deps: IpcDeps): void {
     if (payload.solo) {
       const template: Electron.MenuItemConstructorOptions[] = [
         { label: '🏡 放回花园', click: () => win.close() },
-        { label: '✨ 打个招呼', click: () => win.webContents.send('pet:switch', 'all') },
-        { label: '💧 喂水', click: () => win.webContents.send('pet:feed') },
+        {
+          label: '🎮 互动',
+          submenu: interactionMenuItems((action) => win.webContents.send('pet:action', { action, all: true }))
+        },
+        { label: '📣 打个招呼（呼唤）', click: () => win.webContents.send('pet:action', { action: 'call', all: true }) },
+        { label: '🍬 喂零食', click: () => win.webContents.send('pet:feed') },
         { type: 'separator' },
         { label: '☀ 模型亮度', submenu: brightnessMenuItems() },
         { type: 'separator' },
@@ -203,18 +284,25 @@ export function registerIpc(deps: IpcDeps): void {
       },
       { type: 'separator' },
       {
-        label: '打个招呼',
+        label: '🎮 互动',
+        submenu: interactionMenuItems((action) => {
+          if (thisPet) sendToPet('pet:action', { action, id: thisPet.id, species: thisPet.species, key: thisPet.key })
+          else sendToPet('pet:action', { action, all: true })
+        })
+      },
+      {
+        label: '📣 打个招呼（呼唤）',
         submenu: [
-          { label: '🌿 绿萝叶灵', click: () => sendToPet('pet:switch', 'leaf_sprite') },
-          { label: '🌻 向日葵团子', click: () => sendToPet('pet:switch', 'flower_bud') },
-          { label: '🌲 松树苗苗', click: () => sendToPet('pet:switch', 'sapling') },
-          { label: '🍄 发光蘑菇崽', click: () => sendToPet('pet:switch', 'mushroom') },
-          { label: '🌱 小豆芽', click: () => sendToPet('pet:switch', 'sprout') },
-          { label: '🍓 小莓果', click: () => sendToPet('pet:switch', 'berry') },
-          { label: '🍀 四叶草', click: () => sendToPet('pet:switch', 'clover') },
-          { label: '🌵 仙人掌宝宝', click: () => sendToPet('pet:switch', 'cactus') },
+          { label: '🌿 萝萝（绿萝）', click: () => sendToPet('pet:action', { action: 'call', id: 'leaf_sprite', species: 'leaf' }) },
+          { label: '🌻 葵葵（向日葵）', click: () => sendToPet('pet:action', { action: 'call', id: 'flower_bud', species: 'flower' }) },
+          { label: '🌲 松果（松树）', click: () => sendToPet('pet:action', { action: 'call', id: 'sapling', species: 'sapling' }) },
+          { label: '🍄 菇菇（发光蘑菇）', click: () => sendToPet('pet:action', { action: 'call', id: 'mushroom', species: 'mushroom' }) },
+          { label: '🌱 芽芽（豆芽）', click: () => sendToPet('pet:action', { action: 'call', id: 'sprout', species: 'sprout' }) },
+          { label: '🍓 莓莓（草莓）', click: () => sendToPet('pet:action', { action: 'call', id: 'berry', species: 'berry' }) },
+          { label: '🍀 四叶（四叶草）', click: () => sendToPet('pet:action', { action: 'call', id: 'clover', species: 'clover' }) },
+          { label: '🌵 棘棘（仙人掌）', click: () => sendToPet('pet:action', { action: 'call', id: 'cactus', species: 'cactus' }) },
           { type: 'separator' },
-          { label: '✨ 全员蹦迪', click: () => sendToPet('pet:switch', 'all') }
+          { label: '✨ 全员呼唤', click: () => sendToPet('pet:action', { action: 'call', all: true }) }
         ]
       },
       { label: '🎲 换一批小家伙', click: () => sendToPet(IPC.PET_SHUFFLE) },
@@ -227,7 +315,7 @@ export function registerIpc(deps: IpcDeps): void {
           { label: '冬雪', click: () => { currentSkin = 'winter'; sendToPet('pet:skin', 'winter') } }
         ]
       },
-      { label: '💧 喂水', click: () => sendToPet('pet:feed') },
+      { label: '🍬 喂零食（全员）', click: () => sendToPet('pet:feed') },
       { label: '☀ 模型亮度', submenu: brightnessMenuItems() },
       { type: 'separator' },
       {

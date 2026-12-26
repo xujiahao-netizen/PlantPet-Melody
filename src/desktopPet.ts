@@ -13,6 +13,9 @@
 import type { DesktopIconInfo, DesktopIconsPayload } from '../shared/types'
 import { DesktopPet3D, type DeskPetDraw } from './pet/DesktopPet3D'
 import type { PetSpecies } from './pet/PetRenderer'
+import { PETS } from './pet/plant/core/pets'
+import type { ActionId, ReactionKind } from './pet/plant/core/types'
+import { PlantRulesSession, briefOf, fmtDelta, type ReactionBrief } from './pet/plant/session'
 import {
   MODEL_BRIGHTNESS_DEFAULT,
   MODEL_BRIGHTNESS_STEP,
@@ -42,6 +45,8 @@ const api: typeof window.plantPet = window.plantPet ?? ({
   petDrag: noop, petHitTest: noop, petToggle: noop, petHide: noop, setClickThrough: noop,
   emitPlayerState: noop, onPetPlayerState: noopSub, onPetCommand: noopSub,
   setModelBrightness: noop, onModelBrightness: noopSub,
+  syncPlantRules: noop, onPlantRulesSync: noopSub,
+  publishPlantDecision: noop, onPlantDecision: noopSub, getPlantDecision: async () => '',
   listTracks: async () => [], removeTrack: async () => true, importFolder: async () => 0,
   onLibraryChanged: noopSub, search: async () => [], download: async () => ({ ok: false }),
   cancelDownload: noop, onDownloadProgress: noopSub, getPaths: async () => ({ data: '', music: '' }),
@@ -189,15 +194,18 @@ interface PetDef {
 }
 
 const PET_DEFS: PetDef[] = [
-  { id: 'd-leaf', species: 'leaf', name: '绿萝叶灵', accent: '#8FC08A' },
-  { id: 'd-flower', species: 'flower', name: '向日葵团子', accent: '#F4C86A' },
-  { id: 'd-sapling', species: 'sapling', name: '松树苗苗', accent: '#7FB583' },
-  { id: 'd-mushroom', species: 'mushroom', name: '发光蘑菇仔', accent: '#E8928C' },
-  { id: 'd-sprout', species: 'sprout', name: '小豆芽', accent: '#CFE2A4' },
-  { id: 'd-berry', species: 'berry', name: '小莓果', accent: '#F0707E' },
-  { id: 'd-clover', species: 'clover', name: '四叶草', accent: '#63AD7F' },
-  { id: 'd-cactus', species: 'cactus', name: '仙人掌宝宝', accent: '#6FB8A2' }
+  { id: 'd-leaf', species: 'leaf', name: '萝萝', accent: '#8FC08A' },
+  { id: 'd-flower', species: 'flower', name: '葵葵', accent: '#F4C86A' },
+  { id: 'd-sapling', species: 'sapling', name: '松果', accent: '#7FB583' },
+  { id: 'd-mushroom', species: 'mushroom', name: '菇菇', accent: '#E8928C' },
+  { id: 'd-sprout', species: 'sprout', name: '芽芽', accent: '#CFE2A4' },
+  { id: 'd-berry', species: 'berry', name: '莓莓', accent: '#F0707E' },
+  { id: 'd-clover', species: 'clover', name: '四叶', accent: '#63AD7F' },
+  { id: 'd-cactus', species: 'cactus', name: '棘棘', accent: '#6FB8A2' }
 ]
+
+/** 植物系性格规则会话：与花园 / 单宠小窗共享同一份 localStorage 快照 */
+const rules = new PlantRulesSession()
 
 type PetState = 'idle' | 'walk' | 'greet' | 'bond' | 'drag'
 type AfterWalk = 'idle' | 'greet' | 'bond' | 'stroll'
@@ -207,6 +215,10 @@ interface Bubble {
   sub?: string
   until: number
   tone: 'info' | 'hint' | 'happy'
+  /** reaction：规则互动/休息的判定气泡（带规则编号与状态变化），优先级高于漫游旁白 */
+  kind?: 'say' | 'reaction'
+  /** 「为什么这样反应」：命中的条件说明（仅规则判定气泡） */
+  why?: string
 }
 
 interface DPet {
@@ -234,6 +246,8 @@ interface DPet {
   hoverT: number
   turnT: number
   lastFacing: number
+  /** 最近一次命中的规则编号（调试/自检） */
+  lastRuleId: string | null
 }
 
 const pets: DPet[] = []
@@ -243,7 +257,9 @@ function nowSec(): number {
 }
 
 function say(p: DPet, title: string, sub: string | undefined, dur = 2.2, tone: Bubble['tone'] = 'info'): void {
-  p.bubble = { title, sub, until: nowSec() + dur, tone }
+  // 规则互动的判定气泡（规则编号 + 台词 + 状态变化）展示期间，不被「发现图标」等漫游旁白顶掉
+  if (p.bubble && p.bubble.kind === 'reaction' && nowSec() < p.bubble.until) return
+  p.bubble = { title, sub, until: nowSec() + dur, tone, kind: 'say' }
 }
 
 function initPets(): void {
@@ -276,7 +292,8 @@ function initPets(): void {
       hover: false,
       hoverT: 0,
       turnT: 0,
-      lastFacing: i < 4 ? 1 : -1
+      lastFacing: i < 4 ? 1 : -1,
+      lastRuleId: null
     })
   })
 }
@@ -481,6 +498,63 @@ function bondPet(p: DPet, ic: DesktopIconInfo): void {
   chime(PET_CHIME[p.def.species] ?? [523.25, 659.25, 783.99])
 }
 
+function reactionTone(r: ReactionKind): Bubble['tone'] {
+  if (r === 'indifferent' || r === 'tentative') return 'info'
+  if (r === 'resist' || r === 'avoid' || r === 'eyeRoll' || r === 'reluctant') return 'info'
+  return 'happy'
+}
+
+/** 把规则判定变成桌面漫游气泡：反应类型 + 规则编号 + 台词 + 状态变化 */
+function showDecision(p: DPet, d: ReturnType<PlantRulesSession['interact']>): ReactionBrief {
+  const brief = briefOf(d)
+  const tone = reactionTone(d.reaction)
+  p.lastRuleId = d.ruleId
+  const reason = d.explanation.matchedConditions.join(' 且 ') || '没有满足特殊条件，按默认规则回应'
+  p.bubble = {
+    title: `${brief.name} · ${brief.reactionLabel} [${brief.ruleId}]`,
+    sub: `${brief.line}  (${brief.deltaText})`,
+    why: `原因：${reason}`,
+    until: nowSec() + 4.6,
+    tone,
+    kind: 'reaction'
+  }
+  return brief
+}
+
+/** 规则驱动的互动（抚摸/呼唤/握手/梳理/喂零食/逗玩），桌面漫游与右键菜单共用 */
+function performAction(p: DPet, action: ActionId): void {
+  const d = rules.interact(p.def.species, action, Date.now())
+  const tone = reactionTone(d.reaction)
+  showDecision(p, d)
+  p.joy = tone === 'happy' ? 1 : Math.min(p.joy, 0.15)
+  if (tone === 'happy') {
+    hop(p, 120)
+    burst(p.x, p.y - petH * 0.62 - p.lift, 'heart', '#F7A8B0', 3)
+    burst(p.x, p.y - petH * 0.7 - p.lift, 'star', '#F5D97A', 2, 60)
+    chime(PET_CHIME[p.def.species] ?? [523.25, 659.25, 783.99], 0.04)
+  } else if (d.reaction === 'indifferent') {
+    burst(p.x, p.y - petH * 0.55 - p.lift, 'spark', '#CBD8C4', 2, 45)
+  } else {
+    hop(p, 40)
+    burst(p.x, p.y - petH * 0.55 - p.lift, 'spark', '#C9D6C0', 2, 45)
+  }
+}
+
+function restPet(p: DPet): void {
+  const nowMs = Date.now()
+  const res = rules.rest(p.def.species, nowMs)
+  p.lastRuleId = 'REST'
+  p.bubble = {
+    title: `${p.def.name} · 休息片刻 [REST]`,
+    sub: `呼……歇一会儿。(${fmtDelta(res.applied)})`,
+    until: nowSec() + 3.6,
+    tone: 'hint',
+    kind: 'reaction'
+  }
+  p.joy = Math.max(p.joy, 0.5)
+  burst(p.x, p.y - petH * 0.6 - p.lift, 'spark', '#DCEFC8', 3, 50)
+}
+
 function onClickPet(p: DPet): void {
   const now = nowSec()
   p.joy = 1
@@ -508,8 +582,8 @@ function onClickPet(p: DPet): void {
     const ic = iconById.get(p.targetIconId)
     if (ic) { bondPet(p, ic); return }
   }
-  say(p, `${p.def.name}：在呢～`, '拖我去桌面图标上试试', 1.8, 'happy')
-  chime(PET_CHIME[p.def.species] ?? [523.25, 659.25, 783.99], 0.04)
+  // 未绑定图标：单击 = 规则里的「呼唤」——按每只的性格给出真实反应
+  performAction(p, 'call')
 }
 
 window.addEventListener('mousemove', (e) => {
@@ -839,7 +913,8 @@ function updatePets(dt: number, now: number): void {
       const targetTilt = Math.sin(now * 2.4 + p.phase) * 0.05 - 0.05
       p.tilt += (targetTilt - p.tilt) * Math.min(1, dt * 7)
       if (p.stateT > 2.4) {
-        p.bubble = null
+        // 只收起打招呼的旁白气泡；若期间用户触发了规则互动，判定气泡留着播完
+        if (p.bubble && p.bubble.kind !== 'reaction') p.bubble = null
         p.targetIconId = null
         p.state = 'idle'
         p.stateT = 0
@@ -1081,19 +1156,47 @@ interface DrawBubbleOpts {
   anchorY: number
   title: string
   sub?: string
+  why?: string
   tone: Bubble['tone']
+}
+
+/** 桌面气泡旁白折行：按最大宽度逐字测量，最多两行 */
+function wrapBubbleLines(g: CanvasRenderingContext2D, text: string, maxW: number, maxLines: number): string[] {
+  const lines: string[] = []
+  let cur = ''
+  for (const ch of text) {
+    const test = cur + ch
+    if (g.measureText(test).width > maxW && cur) {
+      lines.push(cur)
+      cur = ch
+    } else {
+      cur = test
+    }
+  }
+  if (cur) lines.push(cur)
+  if (lines.length > maxLines) {
+    const out = lines.slice(0, maxLines)
+    const last = out[maxLines - 1]
+    out[maxLines - 1] = last.length > 1 ? last.slice(0, -1) + '…' : '…'
+    return out
+  }
+  return lines
 }
 
 function drawBubble(o: DrawBubbleOpts): void {
   const titleFont = `600 12px ${FONT}`
   const subFont = `11px ${FONT}`
+  const whyFont = `10px ${FONT}`
   ctx.save()
   ctx.font = titleFont
   const tw = ctx.measureText(o.title).width
   ctx.font = subFont
   const sw = o.sub ? ctx.measureText(o.sub).width : 0
-  const w = Math.ceil(Math.max(tw, sw)) + 22
-  const h = 10 + 17 + (o.sub ? 15 : 0) + 8
+  ctx.font = whyFont
+  const whyLines = o.why ? wrapBubbleLines(ctx, o.why, 250, 2) : []
+  const ww = Math.max(0, ...whyLines.map((l) => ctx.measureText(l).width))
+  const w = Math.ceil(Math.max(tw, sw, ww)) + 22
+  const h = 10 + 17 + (o.sub ? 15 : 0) + whyLines.length * 13 + 8
   let bx = clamp(o.anchorX - w * 0.5, 6, W - w - 6)
   let by = o.anchorY - h - 9
   let below = false
@@ -1142,10 +1245,20 @@ function drawBubble(o: DrawBubbleOpts): void {
   ctx.font = titleFont
   ctx.fillStyle = o.tone === 'happy' ? '#A9542E' : '#3C4A3A'
   ctx.fillText(o.title, bx + 11, by + 8 + 8.5)
+  let textY = by + 8 + 17 + 4 + 6
   if (o.sub) {
     ctx.font = subFont
     ctx.fillStyle = '#6E7F68'
-    ctx.fillText(o.sub, bx + 11, by + 8 + 17 + 4 + 6)
+    ctx.fillText(o.sub, bx + 11, textY)
+    textY += 15
+  }
+  if (whyLines.length) {
+    ctx.font = whyFont
+    ctx.fillStyle = '#8B9484'
+    for (const ln of whyLines) {
+      ctx.fillText(ln, bx + 11, textY)
+      textY += 13
+    }
   }
   ctx.restore()
 }
@@ -1172,7 +1285,7 @@ function drawHintBar(now: number): void {
   const remain = hintHideAt - now
   if (remain <= 0) return
   const alpha = remain < 1.5 ? clamp(remain / 1.5, 0, 1) : 1
-  const text = '拖一只小家伙到桌面图标上 → 认住并选中它 · 单击它打开 · 右键菜单 → ☀ 调模型亮度'
+  const text = '拖一只小家伙到桌面图标上 → 认住并选中它 · 单击它打开 · 右键宠物 → 六种互动 / 调亮度'
   ctx.save()
   ctx.globalAlpha = alpha
   ctx.font = `12px ${FONT}`
@@ -1328,7 +1441,7 @@ function drawOverlay(now: number): void {
     }
     const b = p.bubble
     if (b && now < b.until) {
-      drawBubble({ anchorX: p.x, anchorY: headY, title: b.title, sub: b.sub, tone: b.tone })
+      drawBubble({ anchorX: p.x, anchorY: headY, title: b.title, sub: b.sub, why: b.why, tone: b.tone })
     }
   }
   drawHintBar(now)
@@ -1347,6 +1460,51 @@ api.onPetCommand('pet:pause-anim', (detail) => {
   animPaused = !!detail
 })
 
+// 右键菜单「互动」：{ action, id?, species?, key?, all? }
+api.onPetCommand('pet:action', (detail) => {
+  const payload = (detail && typeof detail === 'object' ? detail : {}) as {
+    action?: string
+    id?: string
+    species?: string
+    key?: string
+    all?: boolean
+  }
+  const action = payload.action || 'pet'
+  if (action === 'resetAll') {
+    rules.resetAll(Date.now())
+    for (const p of pets) {
+      p.bubble = null
+      p.lastRuleId = null
+      p.joy = 0
+    }
+    burst(W * 0.5, H * 0.5, 'star', '#F5D97A', 10, 90)
+    return
+  }
+  let targets: DPet[]
+  if (payload.key) targets = pets.filter((q) => q.def.id === payload.key)
+  else if (payload.all) targets = [...pets]
+  else targets = pets.filter((q) => q.def.id === payload.id || q.def.species === payload.species)
+  if (!targets.length) targets = [...pets]
+  for (const p of targets) {
+    if (action === 'rest') restPet(p)
+    else performAction(p, action as ActionId)
+  }
+})
+
+// 托盘/右键「喂零食」与「打个招呼」同步到桌面漫游
+api.onPetCommand('pet:feed', () => {
+  for (const p of pets) performAction(p, 'snack')
+})
+api.onPetCommand('pet:switch', (detail) => {
+  const id = String(detail ?? '')
+  if (id === 'all') {
+    for (const p of pets) performAction(p, 'call')
+    return
+  }
+  const p = pets.find((q) => q.def.id === id || q.def.species === id)
+  if (p) performAction(p, 'call')
+})
+
 // 主进程右键菜单「打开亮度滑块」→ 展开面板
 api.onPetCommand('pet:brightness-panel', () => {
   brightPanelOpen = true
@@ -1362,6 +1520,7 @@ function buildDraws(now: number): DeskPetDraw[] {
   const out: DeskPetDraw[] = []
   for (const p of pets) {
     const lift = p.lift + (p.walking ? Math.abs(Math.sin(now * 10 + p.phase)) * 3.2 : 0)
+    const view = rules.view(p.def.species, Date.now())
     out.push({
       id: p.def.id,
       species: p.def.species,
@@ -1373,7 +1532,14 @@ function buildDraws(now: number): DeskPetDraw[] {
       tilt: p.tilt,
       breath: 1 + Math.sin(now * 2.1 + p.phase) * 0.018 + (p.state === 'drag' ? 0.02 : 0),
       phase: p.phase,
-      dragging: p.state === 'drag'
+      dragging: p.state === 'drag',
+      plant: {
+        petId: view.petId,
+        reaction: view.reaction,
+        progress: view.progress,
+        profile: PETS[view.petId],
+        stats: view.stats
+      }
     })
   }
   return out
@@ -1446,6 +1612,25 @@ async function boot(): Promise<void> {
   requestAnimationFrame(frame)
   // 诊断接口：便于自动化检查图标识别 / 宠物状态
   // 调试接口：直接设置模型亮度（0.55 ~ 1.9）/ 打开或收起亮度滑块面板
+  ;(window as unknown as { __plantRules?: unknown }).__plantRules = {
+    session: rules,
+    interact: (species: string, action: string) => {
+      const p = pets.find((q) => q.def.species === species) ?? pets[0]
+      if (!p) return null
+      if (action === 'rest') { restPet(p); return { rest: true } }
+      performAction(p, action as ActionId)
+      return rules.currentDecision(p.def.species) ?? null
+    },
+    doAt: (species: string, action: ActionId, nowMs: number) => {
+      const p = pets.find((q) => q.def.species === species) ?? pets[0]
+      const d = rules.interact(species as never, action, nowMs)
+      if (p) showDecision(p, d)
+      return d
+    },
+    resetAll: () => rules.resetAll(),
+    bubbles: () => pets.map((p) => ({ name: p.def.name, species: p.def.species, ruleId: p.lastRuleId, bubble: p.bubble ?? null })),
+    activePet: (species: string) => rules.view(species as never, Date.now())
+  }
   ;(window as unknown as { __dpetSetBrightness?: (v: number) => void }).__dpetSetBrightness = (v: number) => applyBrightness(v)
   ;(window as unknown as { __dpetBrightPanel?: (open: boolean) => void }).__dpetBrightPanel = (open: boolean) => {
     brightPanelOpen = !!open

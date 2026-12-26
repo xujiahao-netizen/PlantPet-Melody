@@ -122,6 +122,8 @@ export function describeTrigger(t: Trigger): string {
   if (t.minStreak !== undefined) parts.push(`连续同动作（含本次）≥ ${t.minStreak} 次`)
   if (t.maxStreak !== undefined) parts.push(`连续同动作（含本次）≤ ${t.maxStreak} 次`)
   if (t.recent) parts.push(`最近 ${t.recent.withinSec} 秒内「${ACTIONS[t.recent.action].label}」≥ ${t.recent.min} 次`)
+  if (t.recentCount) parts.push(`最近 ${t.recentCount.last} 次互动内「${ACTIONS[t.recentCount.action].label}」≥ ${t.recentCount.min} 次`)
+  if (t.either && t.either.length) parts.push(`满足其一（${t.either.map((alt) => describeTrigger(alt)).join(' 或 ')}）`)
   if (t.sinceLastActionMinSec !== undefined) parts.push(`距上次互动 ≥ ${t.sinceLastActionMinSec} 秒`)
   if (t.minCompanion !== undefined) parts.push(`被忽略计数 ≥ ${t.minCompanion}`)
   if (t.minBoredom !== undefined) parts.push(`无聊度 ≥ ${t.minBoredom}`)
