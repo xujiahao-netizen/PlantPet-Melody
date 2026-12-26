@@ -13,6 +13,7 @@ import type { PetSpecies } from './PetRenderer'
 import type { PlantDrawInfo } from './PetRenderer'
 import { createStageRig, type StageRig } from './plant/stageRig'
 import { computeOrganPose } from './plant/rigModel'
+import type { PerchPose } from '../desktopPet/iconPerch'
 
 const MODEL_FILE: Record<PetSpecies, string> = {
   leaf: 'leaf3d.glb',  flower: 'sunflower.glb',
@@ -45,6 +46,8 @@ export interface DeskPetDraw {  id: string
   breath: number
   phase: number
   dragging?: boolean
+  /** 桌面图标视觉互动姿势（站立/坐下/悬挂/趴着/攀爬/跳跃时的形变与旋转） */
+  pose?: PerchPose
   /** 植物系规则视图：反应 + 进度 + 状态（驱动桌面漫游中的表情层与植物器官） */
   plant?: PlantDrawInfo
 }
@@ -280,6 +283,7 @@ export class DesktopPet3D {
     shadow.scale.set(0.62, 0.15, 1)
     shadow.renderOrder = -1
     node.add(shadow)
+    node.userData.shadow = shadow
   }
 
   private getShadowTex(): THREE.CanvasTexture {
@@ -324,12 +328,19 @@ export class DesktopPet3D {
         continue
       }
       node.visible = true
-      const sx = d.modelH * (d.facing < 0 ? -1 : 1)
-      const sy = d.modelH * d.breath
+      const pose = d.pose
+      const k = pose?.scale ?? 1
+      const sx = d.modelH * k * (pose?.scaleX ?? 1) * (d.facing < 0 ? -1 : 1)
+      const sy = d.modelH * k * (pose?.scaleY ?? 1) * d.breath
       node.position.set(d.x, this.h - (d.y - d.lift), 0)
-      node.scale.set(sx, sy, d.modelH)
-      node.rotation.z = -d.tilt * (d.facing < 0 ? -1 : 1)
+      node.scale.set(sx, sy, d.modelH * k)
+      node.rotation.z = -d.tilt * (d.facing < 0 ? -1 : 1) + (pose?.rotZ ?? 0)
       node.rotation.y = (d.facing < 0 ? -1 : 1) * 0.16
+      const shadow = node.userData.shadow as THREE.Mesh | undefined
+      if (shadow) {
+        shadow.visible = pose?.shadow !== false
+        ;(shadow.material as THREE.MeshBasicMaterial).opacity = pose?.shadowAlpha ?? 1
+      }
       if (d.plant) {
         const rig = this.ensureRig(node, d)
         if (rig) {

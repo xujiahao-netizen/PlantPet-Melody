@@ -44,6 +44,9 @@ export default defineConfig({
     ]),
     renderer()
   ],
+  // 构建时可用 VITE_SKIP_PUBLIC=1 跳过 public/ 拷贝（模型由 electron-builder extraResources 直接打包，
+  // 避免每次构建都在 C 盘重复复制 137MB 模型；开发模式不受影响）
+  publicDir: process.env.VITE_SKIP_PUBLIC === '1' ? false : 'public',
   build: {
     rollupOptions: {
       input: {

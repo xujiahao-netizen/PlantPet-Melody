@@ -1,17 +1,23 @@
 /**
- * 桌面漫游模式（桌面图标互动）：
+ * 桌面漫游模式（桌面图标视觉互动）：
  *   8 只植物手办缩小到与桌面文件夹图标相近的尺寸（≈ 图标 × 1.3），生活在整块桌面（主屏工作区）上，
- *   能识别真实的桌面软件图标 / 文件夹 / 文件：
- *     - 靠近：主动走到某个图标旁，转身面向它、冒气泡报出名字、蹦一下
- *     - 悬停：鼠标停在宠物身上时它转向鼠标、暂停漫游并给出提示（点我 / 拖我）
- *     - 跟随：鼠标靠近时小家伙会好奇地跟两步
- *     - 拖拽到图标上：图标出现高亮选中框，松手即“认住并选中”该图标（绑定伙伴关系）
- *     - 点击：未绑定图标时打招呼；绑定后单击 = 打开对应项目（shell.openPath）
- *   覆盖窗自身完全鼠标穿透，只有鼠标真的在宠物身上时才临时接收事件，桌面图标与其它软件始终可正常操作。
+ *   识别真实的桌面软件图标 / 文件夹 / 文件，并只在图标顶部 / 表面 / 边缘做纯视觉动作：
+ *     - 站立 / 坐下：落在图标顶边，按图标尺寸与上方空间自动缩放
+ *     - 趴着：趴在图标表面，上方有其它图标或顶部拥挤时自动采用
+ *     - 悬挂：脚勾住图标下沿倒垂或勾住侧边斜挂，贴屏幕边缘 / 顶部被挡时自动采用
+ *     - 攀爬：沿图标左右边缘从下往上爬，爪子吸附边缘
+ *     - 跳跃 / 跨图标移动：按网格邻接关系一跃到相邻图标或沿图标序列移动
+ *   严格约束：绝不打开、启动或触发任何桌面图标的默认操作；覆盖窗默认整窗鼠标穿透，
+ *   仅在鼠标真的落在宠物 / 互动条 / 亮度面板上时临时接收事件，桌面图标与软件始终可正常使用。
+ *   没有可互动图标（或图标快照为空）时，自动回到默认桌面散步 / 鼠标跟随行为。
  */
 
 import type { DesktopIconInfo, DesktopIconsPayload } from '../shared/types'
 import { DesktopPet3D, type DeskPetDraw } from './pet/DesktopPet3D'
+import {
+  airPose, availablePerchActions, chooseNextIcon, choosePerchAction, climbAt,
+  planPerch, type GripMark, type PerchAction, type PerchContext, type PerchPlan, type PerchPose
+} from './desktopPet/iconPerch'
 import type { PetSpecies } from './pet/PetRenderer'
 import { PETS } from './pet/plant/core/pets'
 import type { ActionId, ReactionKind } from './pet/plant/core/types'
@@ -53,6 +59,9 @@ const api: typeof window.plantPet = window.plantPet ?? ({
   openExternal: noop, minimize: noop, closeToTray: noop, quit: noop
 } as typeof window.plantPet)
 
+// 视觉互动硬约束：本窗口代码不调用 api.desktopOpenItem（桌面项目打开次数恒为 0）
+const openItemCalls = 0
+
 // ---------------------------------------------------------------------------
 // 画布与尺寸
 // ---------------------------------------------------------------------------
@@ -91,6 +100,8 @@ const rng = mulberry32(20261224)
 let icons: DesktopIconInfo[] = []
 let iconById = new Map<string, DesktopIconInfo>()
 let iconSize = 48
+let cellW = 76
+let cellH = 104
 let payloadSource: DesktopIconsPayload['source'] = 'none'
 let screenW = W
 let screenH = H
@@ -102,6 +113,52 @@ function updatePetScale(): void {
   petW = Math.max(30, Math.round(petH * 0.74))
 }
 
+/** 图标是否可用于视觉互动（空快照 / 无来源时一律按“没有可互动目标”处理） */
+function hasPerchTargets(): boolean {
+  return icons.length > 0 && payloadSource !== 'none'
+}
+
+/** 构造一份随当前图标布局实时生成的几何适配上下文 */
+function makePerchContext(self: DPet | null): PerchContext {
+  return {
+    icons,
+    iconById,
+    iconSize,
+    cellW: cellW || iconSize * 1.6,
+    cellH: cellH || iconSize * 2.0,
+    W, H, petW, petH,
+    occupied: (x, y, radius) => {
+      if (self) return occupiedByOther(x, y, self, radius, radius)
+      for (const q of pets) {
+        if (Math.abs(q.x - x) < radius && Math.abs(q.y - y) < radius) return true
+      }
+      return false
+    },
+    rng
+  }
+}
+
+/** 没有可互动目标 / 目标消失时，干净地回到默认桌面行为 */
+function fallbackToDefault(p: DPet, message?: string): void {
+  p.perch = null
+  p.perchIconId = null
+  p.perchAction = null
+  p.perchT = 0
+  p.perchDur = 0
+  p.perchDirty = false
+  p.pose = null
+  p.grips = []
+  p.edge = null
+  p.lift = 0
+  p.liftV = 0
+  p.targetIconId = null
+  p.afterWalk = 'idle'
+  p.state = 'idle'
+  p.stateT = 0
+  p.nextThinkAt = nowSec() + 0.5 + rng() * 0.8
+  if (message) say(p, message, undefined, 1.6)
+}
+
 function applyPayload(payload: DesktopIconsPayload): void {
   if (!payload || !Array.isArray(payload.icons)) return
   icons = payload.icons.map((ic) => ({ ...ic }))
@@ -111,21 +168,39 @@ function applyPayload(payload: DesktopIconsPayload): void {
     iconSize = payload.iconSize
     updatePetScale()
   }
+  if (payload.cellW && payload.cellW > 0) cellW = payload.cellW
+  if (payload.cellH && payload.cellH > 0) cellH = payload.cellH
   if (payload.screen) {
     screenW = payload.screen.width
     screenH = payload.screen.height
   }
-  // 图标消失 / 样式更新后的状态清理
+
+  // 无任何可互动目标：所有宠物回到默认桌面漫游
+  if (!hasPerchTargets()) {
+    for (const p of pets) {
+      p.bondedId = null
+      fallbackToDefault(p)
+    }
+    dropTargetId = null
+    return
+  }
+
+  // 图标消失 / 位置尺寸变化后的状态清理与锚点重算
   for (const p of pets) {
     if (p.bondedId && !iconById.has(p.bondedId)) {
       p.bondedId = null
-      p.targetIconId = null
-      if (p.state === 'bond') { p.state = 'idle'; p.stateT = 0; p.nextThinkAt = nowSec() + 0.6 }
       say(p, '图标不见了…', undefined, 1.6)
     }
-    if (p.targetIconId && !iconById.has(p.targetIconId)) {
-      p.targetIconId = null
-      if (p.state === 'walk' && p.afterWalk === 'greet') { p.state = 'idle'; p.stateT = 0; p.nextThinkAt = nowSec() + 0.4 }
+    const perchId = p.perchIconId ?? p.targetIconId
+    if (perchId && !iconById.has(perchId)) {
+      if (p.state === 'perch' || p.state === 'bond') fallbackToDefault(p)
+      else {
+        p.targetIconId = null
+        if (p.state === 'walk') { p.state = 'idle'; p.stateT = 0; p.nextThinkAt = nowSec() + 0.4 }
+      }
+    } else if (perchId) {
+      // 图标还在，只是位置 / 大小 / 排列变了：标记重算，下一帧平滑跟到新锚点
+      p.perchDirty = true
     }
   }
   if (dropTargetId && !iconById.has(dropTargetId)) dropTargetId = null
@@ -207,8 +282,8 @@ const PET_DEFS: PetDef[] = [
 /** 植物系性格规则会话：与花园 / 单宠小窗共享同一份 localStorage 快照 */
 const rules = new PlantRulesSession()
 
-type PetState = 'idle' | 'walk' | 'greet' | 'bond' | 'drag'
-type AfterWalk = 'idle' | 'greet' | 'bond' | 'stroll'
+type PetState = 'idle' | 'walk' | 'greet' | 'bond' | 'drag' | 'perch'
+type AfterWalk = 'idle' | 'greet' | 'bond' | 'stroll' | 'perch' | 'jump' | 'travel'
 
 interface Bubble {
   title: string
@@ -248,6 +323,24 @@ interface DPet {
   lastFacing: number
   /** 最近一次命中的规则编号（调试/自检） */
   lastRuleId: string | null
+  /** —— 桌面图标视觉互动状态 —— */
+  perch: PerchPlan | null
+  perchIconId: string | null
+  perchAction: PerchAction | null
+  perchT: number
+  perchDur: number
+  perchDirty: boolean
+  /** 当前帧的 3D 姿势 / 2D 抓握点与边缘高亮 */
+  pose: PerchPose | null
+  grips: GripMark[]
+  edge: PerchPlan['edge']
+  /** 图标间跳跃 / 移动的起止锚点与抛物线参数 */
+  moveFromX: number
+  moveFromY: number
+  moveToX: number
+  moveToY: number
+  moveDur: number
+  moveArc: number
 }
 
 const pets: DPet[] = []
@@ -293,7 +386,22 @@ function initPets(): void {
       hoverT: 0,
       turnT: 0,
       lastFacing: i < 4 ? 1 : -1,
-      lastRuleId: null
+      lastRuleId: null,
+      perch: null,
+      perchIconId: null,
+      perchAction: null,
+      perchT: 0,
+      perchDur: 0,
+      perchDirty: false,
+      pose: null,
+      grips: [],
+      edge: null,
+      moveFromX: x,
+      moveFromY: baseY,
+      moveToX: x,
+      moveToY: baseY,
+      moveDur: 1,
+      moveArc: 0
     })
   })
 }
@@ -414,6 +522,8 @@ let dropTargetId: string | null = null
 let lastClickAt = 0
 let lastClickPet: DPet | null = null
 let hintHideAt = 0
+/** 调试辅助：画出真实图标矩形，便于核对宠物与图标顶边/表面/边缘的对齐（默认关闭） */
+let debugIconGuides = false
 
 // —— 模型亮度调试面板（底部滑块，右键菜单 / 点击提示条里的「☀ 亮度」打开）——
 let brightness = loadModelBrightness()
@@ -454,16 +564,25 @@ function sendHit(active: boolean): void {
   api.desktopHitTest(active)
 }
 
+/** 宠物当前身体包围盒（随悬挂 / 趴着 / 攀爬 / 跳跃姿势同步变化） */
+function petBounds(p: DPet): { x: number; y: number; w: number; h: number } {
+  const rot = p.pose?.rotZ ?? 0
+  const k = p.pose?.scale ?? 1
+  const sx = p.pose?.scaleX ?? 1
+  const sy = p.pose?.scaleY ?? 1
+  const cx = p.x - Math.sin(rot) * petH * 0.5 * k * sy
+  const cy = p.y - p.lift - Math.cos(rot) * petH * 0.5 * k * sy
+  const rx = Math.max(14, petW * 0.64 * k * (Math.abs(Math.cos(rot)) * sx + Math.abs(Math.sin(rot)) * sy))
+  const ry = Math.max(14, petH * 0.68 * k * (Math.abs(Math.cos(rot)) * sy + Math.abs(Math.sin(rot)) * sx))
+  return { x: cx - rx, y: cy - ry, w: rx * 2, h: ry * 2 }
+}
+
 function petAt(x: number, y: number): DPet | null {
   for (let i = pets.length - 1; i >= 0; i--) {
-    const p = pets[i]
-    const cx = p.x
-    const cy = p.y - petH * 0.5 - p.lift
-    const rx = petW * 0.64
-    const ry = petH * 0.68
-    const nx = (x - cx) / rx
-    const ny = (y - cy) / ry
-    if (nx * nx + ny * ny <= 1) return p
+    const b = petBounds(pets[i])
+    const nx = (x - (b.x + b.w * 0.5)) / (b.w * 0.5)
+    const ny = (y - (b.y + b.h * 0.5)) / (b.h * 0.5)
+    if (nx * nx + ny * ny <= 1) return pets[i]
   }
   return null
 }
@@ -477,22 +596,22 @@ function releasePet(p: DPet): void {
 }
 
 function bondPet(p: DPet, ic: DesktopIconInfo): void {
-  // 一个图标只认一只小家伙
+  // 一个图标只认一只小家伙（认住 = 常驻在这个图标上做视觉动作，绝不打开它）
   for (const q of pets) {
     if (q !== p && q.bondedId === ic.id) {
       q.bondedId = null
-      if (q.state === 'bond') { q.state = 'idle'; q.stateT = 0; q.nextThinkAt = nowSec() + 0.8 }
+      if (q.state === 'bond' || q.perchIconId === ic.id) fallbackToDefault(q, '那我去找别的好朋友～')
       say(q, '那我去找别的好朋友～', undefined, 1.6, 'info')
     }
   }
   p.bondedId = ic.id
   p.targetIconId = ic.id
-  p.afterWalk = 'bond'
+  p.afterWalk = 'perch'
   p.state = 'walk'
   p.stateT = 0
   p.joy = 1
-  hop(p, 135)
-  say(p, `选中了「${shortName(ic.name)}」`, '再点我打开它', 2.4, 'happy')
+  startIconTravel(p, ic, 'travel')
+  say(p, `认住「${shortName(ic.name)}」啦`, '只在图标上玩，不会打开', 2.6, 'happy')
   burst(p.x, p.y - petH * 0.6 - p.lift, 'heart', '#F7A8B0', 5)
   burst(p.x, p.y - petH * 0.7 - p.lift, 'star', '#F5D97A', 4, 90)
   chime(PET_CHIME[p.def.species] ?? [523.25, 659.25, 783.99])
@@ -565,11 +684,13 @@ function runQuickAction(p: DPet, action: DesktopAction): void {
 }
 
 function actionBarRect(p: DPet): { x: number; y: number; w: number; h: number } {
-  const headY = p.y - petH - p.lift
+  const b = petBounds(p)
   const hasBubble = !!(p.bubble && p.bubble.until > nowSec())
-  // 有判定气泡时把互动条放到脚边，避免挡住规则台词；否则浮在头顶
-  const y = hasBubble ? Math.min(H - Q_BAR_H - 8, p.y + 10) : Math.max(8, headY - Q_BAR_H - 10)
-  return { x: clamp(p.x - Q_BAR_W * 0.5, 6, Math.max(6, W - Q_BAR_W - 6)), y, w: Q_BAR_W, h: Q_BAR_H }
+  // 有判定气泡时把互动条放到身体下方，避免挡住规则台词；否则浮在身体上方（随悬挂/趴着姿势一起移动）
+  const y = hasBubble
+    ? Math.min(H - Q_BAR_H - 8, b.y + b.h + 8)
+    : Math.max(8, Math.min(b.y - Q_BAR_H - 10, H - Q_BAR_H - 8))
+  return { x: clamp(b.x + b.w * 0.5 - Q_BAR_W * 0.5, 6, Math.max(6, W - Q_BAR_W - 6)), y, w: Q_BAR_W, h: Q_BAR_H }
 }
 
 function actionButtonAt(x: number, y: number, p: DPet): DesktopAction | null {
@@ -628,33 +749,25 @@ function restPet(p: DPet): void {
 }
 
 function onClickPet(p: DPet): void {
-  const now = nowSec()
   p.joy = 1
   hop(p, 150)
   burst(p.x, p.y - petH * 0.75 - p.lift, 'heart', '#F7A8B0', 3)
   burst(p.x, p.y - petH * 0.8 - p.lift, 'star', '#F5D97A', 2, 60)
 
-  const bonded = p.bondedId ? iconById.get(p.bondedId) ?? null : null
-  if (bonded) {
-    say(p, `打开「${shortName(bonded.name)}」`, undefined, 1.5, 'happy')
-    chime([783.99, 1046.5])
-    void api.desktopOpenItem(bonded.id).then((res) => {
-      if (res && res.ok) {
-        burst(p.x, p.y - petH * 0.8, 'star', '#FFE08A', 6, 100)
-        say(p, `「${shortName(bonded.name)}」打开啦`, undefined, 1.8, 'happy')
-      } else {
-        say(p, `打不开：${shortName(res?.error || '未知原因', 12)}`, undefined, 2.4, 'info')
-      }
-    }).catch(() => say(p, '打不开…', undefined, 1.8, 'info'))
-    return
+  // 点击宠物只换视觉姿势 / 换图标 + 走性格规则，绝不打开或启动任何桌面目标
+  if (p.perchIconId || p.targetIconId) {
+    const ic = iconById.get(p.perchIconId ?? p.targetIconId ?? '')
+    if (ic) {
+      const ctx = makePerchContext(p)
+      const pool = availablePerchActions(ic, ctx).filter((a) => a !== p.perchAction)
+      const next = pool.length ? pool[Math.floor(rng() * pool.length)] : choosePerchAction(ic, ctx, p.perchAction)
+      beginPerch(p, ic, next)
+      chime([783.99, 1046.5], 0.035)
+      performAction(p, 'call')
+      return
+    }
   }
-
-  // 正站在某个图标旁（刚认出它）：单击 = 与它绑定，相当于“选中”
-  if (p.targetIconId) {
-    const ic = iconById.get(p.targetIconId)
-    if (ic) { bondPet(p, ic); return }
-  }
-  // 未绑定图标：单击 = 规则里的「呼唤」——按每只的性格给出真实反应
+  // 没有可互动图标：按性格规则回应
   performAction(p, 'call')
 }
 
@@ -839,37 +952,122 @@ window.addEventListener('contextmenu', (e) => {
 // 行为更新
 // ---------------------------------------------------------------------------
 
+const PERCH_LABEL: Record<PerchAction, string> = {
+  stand: '站在', sit: '坐在', hang: '挂在', lie: '趴在',
+  climb: '爬上', jump: '跳向', travel: '跑向'
+}
+
+/** 进入某个图标上的视觉动作（站立 / 坐下 / 悬挂 / 趴着 / 攀爬） */
+function beginPerch(p: DPet, ic: DesktopIconInfo, action?: PerchAction): void {
+  const ctx = makePerchContext(p)
+  const act = action && availablePerchActions(ic, ctx).includes(action)
+    ? action
+    : choosePerchAction(ic, ctx, p.perchAction)
+  const plan = planPerch(ic, act, ctx)
+  p.perch = plan
+  p.perchIconId = ic.id
+  p.perchAction = act
+  p.perchT = 0
+  p.perchDur = act === 'climb' ? 2.6 + rng() * 1.6 : 3.6 + rng() * 3.4
+  p.perchDirty = false
+  p.targetIconId = ic.id
+  p.state = 'perch'
+  p.stateT = 0
+  p.afterWalk = 'perch'
+  p.lift = 0
+  p.liftV = 0
+  p.pose = { ...plan.pose }
+  p.grips = plan.grips
+  p.edge = plan.edge
+  p.facing = plan.facing
+  p.x = plan.x
+  p.y = plan.y
+  p.joy = Math.max(p.joy, 0.45)
+  if (!p.bubble || p.bubble.kind !== 'reaction') {
+    say(p, `${PERCH_LABEL[act]}「${shortName(ic.name)}」`, undefined, 1.8, 'info')
+  }
+  burst(p.x, p.y - petH * 0.45, 'spark', '#FFF0A8', 3, 50)
+}
+
+/** 从当前位置起跳 / 跨图标移动到目标图标 */
+function startIconTravel(p: DPet, ic: DesktopIconInfo, mode: 'jump' | 'travel'): void {
+  const ctx = makePerchContext(p)
+  const plan = planPerch(ic, 'stand', ctx)
+  p.moveFromX = p.x
+  p.moveFromY = p.y
+  p.moveToX = plan.x
+  p.moveToY = plan.y
+  const dist = Math.hypot(plan.x - p.x, plan.y - p.y)
+  p.moveDur = mode === 'jump' ? clamp(0.42 + dist / 680, 0.42, 0.95) : clamp(0.65 + dist / 320, 0.65, 2.1)
+  p.moveArc = mode === 'jump' ? clamp(dist * 0.32, 26, 92) : clamp(dist * 0.12, 12, 46)
+  p.targetIconId = ic.id
+  p.afterWalk = mode
+  p.state = 'walk'
+  p.stateT = 0
+  p.lift = 0
+  p.liftV = 0
+  p.pose = airPose(mode, clamp(plan.pose.scale, 0.62, 1.18))
+  p.perch = null
+  p.perchIconId = null
+  p.grips = []
+  p.edge = null
+}
+
 function chooseNext(p: DPet, now: number): void {
+  if (!hasPerchTargets()) {
+    const spot = pickStrollSpot(p)
+    p.strollX = spot.x
+    p.strollY = spot.y
+    p.targetIconId = null
+    p.afterWalk = 'stroll'
+    p.state = 'walk'
+    p.stateT = 0
+    return
+  }
+
+  const ctx = makePerchContext(p)
   const claimed = new Set<string>()
   for (const q of pets) {
     if (q === p) continue
     if (q.targetIconId) claimed.add(q.targetIconId)
     if (q.bondedId) claimed.add(q.bondedId)
+    if (q.perchIconId) claimed.add(q.perchIconId)
   }
 
-  // 72% 概率去找一个图标，否则在附近散个步
-  if (icons.length && rng() < 0.72) {
-    let cands = icons.filter((ic) => ic.id !== p.bondedId && !claimed.has(ic.id))
-    // 落脚点已被别人占住的图标也不去，避免两只叠在同一处
-    cands = cands.filter((ic) => !occupiedByOther(iconAnchor(ic, p).x, iconAnchor(ic, p).y, p, petW * 0.9, petH * 0.5))
-    if (!cands.length) cands = icons.filter((ic) => ic.id !== p.bondedId && !claimed.has(ic.id))
-    if (cands.length) {
-      const scored = cands
-        .map((ic) => {
-          const a = iconAnchor(ic, p)
-          return { ic, d: Math.hypot(a.x - p.x, a.y - p.y) }
-        })
-        .sort((a, b) => a.d - b.d)
-      const near = scored.filter((s) => s.d < 620)
-      const pool = near.length ? near.slice(0, 9) : scored.slice(0, 3)
-      const pick = pool[Math.floor(rng() * pool.length)]
-      p.targetIconId = pick.ic.id
-      p.afterWalk = 'greet'
-      p.state = 'walk'
-      p.stateT = 0
+  // 认住的图标：优先回到它身上继续做视觉动作
+  const bonded = p.bondedId ? iconById.get(p.bondedId) ?? null : null
+  if (bonded && rng() < 0.86) {
+    startIconTravel(p, bonded, 'travel')
+    return
+  }
+
+  // 86% 概率去图标上玩（优先相邻图标，形成跨图标跳跃 / 移动），否则地面散步
+  if (rng() < 0.86) {
+    let hop = p.perchIconId && iconById.has(p.perchIconId)
+      ? chooseNextIcon(iconById.get(p.perchIconId)!, ctx, claimed)
+      : null
+    if (!hop) {
+      const cands = icons.filter((ic) => {
+        if (claimed.has(ic.id)) return false
+        const a = planPerch(ic, 'stand', ctx)
+        return !occupiedByOther(a.x, a.y, p, petW * 0.55, petH * 0.35)
+      })
+      const pool = cands.length ? cands : icons.filter((ic) => !claimed.has(ic.id))
+      const fallback = pool.length ? pool : icons
+      if (fallback.length) {
+        const near = fallback
+          .map((ic) => ({ ic, d: Math.hypot(ic.x + ic.w * 0.5 - p.x, ic.y + ic.h * 0.5 - p.y) }))
+          .sort((a, b) => a.d - b.d)
+        const pick = near[Math.floor(rng() * Math.min(6, near.length))].ic
+        hop = { ic: pick, mode: 'travel', via: [] }
+      }
+    }
+    if (hop) {
+      startIconTravel(p, hop.ic, hop.mode)
       return
     }
   }
+
   const spot = pickStrollSpot(p)
   p.strollX = spot.x
   p.strollY = spot.y
@@ -892,8 +1090,10 @@ function updatePets(dt: number, now: number): void {
     }
     if (p.turnT > 0) p.turnT = Math.max(0, p.turnT - dt)
 
-    // 垂直弹跳
-    if (p.lift > 0 || p.liftV !== 0) {
+    // 垂直弹跳（图标上的动作 / 跳跃 / 跨图标移动由各自状态直接控制 lift，不套重力）
+    const customLift = p.state === 'perch' || p.state === 'bond' ||
+      (p.state === 'walk' && (p.afterWalk === 'jump' || p.afterWalk === 'travel'))
+    if (!customLift && (p.lift > 0 || p.liftV !== 0)) {
       if (p.state === 'drag') {
         p.lift += (8 - p.lift) * Math.min(1, dt * 10)
         p.liftV = 0
@@ -927,49 +1127,81 @@ function updatePets(dt: number, now: number): void {
     }
     p.hoverT = 0
 
-    // —— 鼠标靠近：跟随 / 注视（不打断“去图标”与“已绑定”状态） ——
+    // —— 图标视觉互动：站立 / 坐下 / 悬挂 / 趴着 / 攀爬 ——
+    if (p.state === 'perch') {
+      const ic = p.perchIconId ? iconById.get(p.perchIconId) ?? null : null
+      if (!ic || !hasPerchTargets()) {
+        if (p.bondedId && !ic) p.bondedId = null
+        fallbackToDefault(p)
+        continue
+      }
+      const ctx = makePerchContext(p)
+      const wasDirty = p.perchDirty
+      if (wasDirty || !p.perch) {
+        const act = p.perchAction && availablePerchActions(ic, ctx).includes(p.perchAction)
+          ? p.perchAction
+          : choosePerchAction(ic, ctx, p.perchAction)
+        p.perch = planPerch(ic, act, ctx)
+        p.perchAction = act
+        p.perchDirty = false
+      }
+      p.perchT += dt
+      const plan = p.perch
+      let ax = plan.x
+      let ay = plan.y
+      let grips = plan.grips
+      let lift = 0
+      const pose: PerchPose = { ...plan.pose }
+      if (plan.action === 'climb') {
+        const prog = clamp(p.perchT / Math.max(0.4, p.perchDur), 0, 1)
+        const c = climbAt(ic, plan, prog, ctx)
+        ax = c.x; ay = c.y; lift = c.lift; grips = c.grips
+        pose.rotZ += Math.sin(now * 11 + p.phase) * 0.05
+      } else if (plan.action === 'hang') {
+        const sway = Math.sin(now * 2.3 + p.phase)
+        pose.rotZ += sway * 0.075
+        ax = plan.x + sway * ic.w * 0.06
+      } else {
+        pose.rotZ += Math.sin(now * 1.7 + p.phase) * 0.025
+      }
+      p.facing = plan.facing
+      const follow = wasDirty ? 1 : Math.min(1, dt * 12)
+      p.x += (ax - p.x) * follow
+      p.y += (ay - p.y) * follow
+      p.lift = lift
+      p.pose = pose
+      p.grips = grips
+      p.edge = plan.edge
+      p.tilt += (Math.sin(now * 1.7 + p.phase) * 0.025 - p.tilt) * Math.min(1, dt * 7)
+
+      if (p.perchT >= p.perchDur) {
+        p.perchT = 0
+        const stay = p.bondedId === ic.id && rng() < 0.6
+        const hop = stay ? null : chooseNextIcon(ic, ctx, new Set())
+        if (hop) startIconTravel(p, hop.ic, hop.mode)
+        else if (stay || rng() < 0.45) beginPerch(p, ic, choosePerchAction(ic, ctx, p.perchAction))
+        else fallbackToDefault(p)
+      }
+      continue
+    }
+
+    // 兼容旧 bond 状态：直接转为图标上的视觉动作
+    if (p.state === 'bond' && p.bondedId) {
+      const ic = iconById.get(p.bondedId)
+      if (!ic) { p.bondedId = null; fallbackToDefault(p); continue }
+      beginPerch(p, ic, p.perchAction ?? undefined)
+      continue
+    }
+
+    // —— 鼠标靠近：跟随 / 注视（不打断“去图标”与“图标动作”状态） ——
     const cursorNear = mouse.inside && !dragPet
     const cdx = mouse.x - p.x
     const cdy = mouse.y - (p.y - petH * 0.5)
     const cdist = Math.hypot(cdx, cdy)
 
-    if (p.state === 'bond' && p.bondedId) {
-      // 守在绑定的图标旁：图标位置变了就小跑跟过去
-      const ic = iconById.get(p.bondedId)
-      if (!ic) {
-        p.bondedId = null
-        p.state = 'idle'
-        p.stateT = 0
-        p.nextThinkAt = now + 0.5
-        continue
-      }
-      const a = iconAnchor(ic, p)
-      const dx = a.x - p.x
-      const dy = a.y - p.y
-      const d = Math.hypot(dx, dy)
-      if (d > 3) {
-        const step = Math.min(d, 100 * dt)
-        p.x += (dx / d) * step
-        p.y += (dy / d) * step
-        p.walking = d > 6
-      }
-      // 看着自己的图标（鼠标凑得很近时先看鼠标）
-      if (cdist < 110 && cursorNear) faceTo(p, mouse.x)
-      else faceTo(p, ic.x + ic.w * 0.5)
-      const targetTilt = Math.sin(now * 1.6 + p.phase) * 0.035 + (p.joy > 0.5 ? -0.06 : 0)
-      p.tilt += (targetTilt - p.tilt) * Math.min(1, dt * 7)
-      // 偶尔歪头卖萌
-      if (now > p.nextThinkAt && p.hoverT <= 0) {
-        p.nextThinkAt = now + 4 + rng() * 5
-        p.joy = Math.min(1, p.joy + 0.35)
-        burst(p.x, p.y - petH * 0.85 - p.lift, 'heart', '#F7B7C4', 2)
-      }
-      continue
-    }
-
-    // 跟随鼠标：只在非“去图标”的路上，且鼠标在附近
+    // 跟随鼠标：只在地面散步/发呆且鼠标在附近
     if (cursorNear && cdist < 190 && p.state !== 'greet') {
-      const goingToIcon = p.afterWalk === 'greet'
+      const goingToIcon = p.afterWalk === 'greet' || p.afterWalk === 'jump' || p.afterWalk === 'travel' || p.afterWalk === 'perch'
       if (!goingToIcon) {
         faceTo(p, mouse.x)
         if (cdist > 78) {
@@ -1012,6 +1244,36 @@ function updatePets(dt: number, now: number): void {
     }
 
     // state === 'walk'
+    if (p.afterWalk === 'jump' || p.afterWalk === 'travel') {
+      const ic = p.targetIconId ? iconById.get(p.targetIconId) ?? null : null
+      if (!ic || !hasPerchTargets()) { fallbackToDefault(p); continue }
+      const ctx = makePerchContext(p)
+      const dest = planPerch(ic, 'stand', ctx)
+      p.moveToX = dest.x
+      p.moveToY = dest.y
+      if (p.perchDirty) { p.moveFromX = p.x; p.moveFromY = p.y; p.perchDirty = false }
+      const prog = clamp(p.stateT / Math.max(0.15, p.moveDur), 0, 1)
+      const ease = prog * prog * (3 - 2 * prog)
+      p.x = p.moveFromX + (p.moveToX - p.moveFromX) * ease
+      p.y = p.moveFromY + (p.moveToY - p.moveFromY) * ease
+      const arc = p.afterWalk === 'travel'
+        ? Math.abs(Math.sin(prog * Math.PI * Math.max(1, Math.round(p.moveDur / 0.42))))
+        : Math.sin(prog * Math.PI)
+      p.lift = arc * p.moveArc
+      p.facing = p.moveToX >= p.moveFromX ? 1 : -1
+      p.walking = true
+      p.tilt = Math.sin(prog * Math.PI * 2 + p.phase) * 0.06
+      p.pose = airPose(p.afterWalk, dest.pose.scale)
+      if (prog >= 1) {
+        p.lift = 0
+        p.liftV = 0
+        p.y = p.moveToY
+        beginPerch(p, ic, choosePerchAction(ic, ctx, p.perchAction))
+        burst(p.x, p.y - petH * 0.7, 'star', '#FFF0A8', 3, 60)
+      }
+      continue
+    }
+
     let tx: number
     let ty: number
     let speed: number
@@ -1056,7 +1318,7 @@ function updatePets(dt: number, now: number): void {
         p.joy = 1
         hop(p, 95)
         faceTo(p, ic.x + ic.w * 0.5)
-        say(p, `认住「${shortName(ic.name)}」啦`, '点我打开它', 2.6, 'happy')
+        say(p, `认住「${shortName(ic.name)}」啦`, '只在图标上玩，不会打开', 2.6, 'happy')
         burst(p.x, p.y - petH * 0.8, 'heart', '#F7A8B0', 4)
         burst(p.x, p.y - petH * 0.85, 'star', '#F5D97A', 4, 88)
       } else {
@@ -1092,9 +1354,11 @@ function separatePets(): void {
       if (Math.abs(dx) >= sepX || Math.abs(dy) >= sepY) continue
       const dir = dx === 0 ? (a.idx < b.idx ? 1 : -1) : dx > 0 ? 1 : -1
       const overlap = sepX - Math.abs(dx)
-      // 只推还在走动/发呆的那只，站着守图标（greet/bond）的尽量不动
-      const aFixed = a.state === 'greet' || a.state === 'bond'
-      const bFixed = b.state === 'greet' || b.state === 'bond'
+      // 只推还在地面走动/发呆的那只，正在图标上做动作或跨图标移动的尽量不动
+      const aFixed = a.state === 'greet' || a.state === 'bond' || a.state === 'perch' ||
+        (a.state === 'walk' && (a.afterWalk === 'jump' || a.afterWalk === 'travel'))
+      const bFixed = b.state === 'greet' || b.state === 'bond' || b.state === 'perch' ||
+        (b.state === 'walk' && (b.afterWalk === 'jump' || b.afterWalk === 'travel'))
       let aMove = overlap * 0.5
       let bMove = overlap * 0.5
       if (aFixed && !bFixed) { aMove = 0; bMove = overlap }
@@ -1239,6 +1503,56 @@ function drawIconMarkers(now: number): void {
   }
 }
 
+/** 图标视觉互动的轻量接触提示：边缘高亮 + 小爪抓握点（纯装饰，不遮挡图标文字、不接收点击） */
+function drawPerchVisuals(now: number): void {
+  if (debugIconGuides) {
+    ctx.save()
+    ctx.setLineDash([3, 3])
+    ctx.lineWidth = 1
+    ctx.font = `9px ${FONT}`
+    for (const ic of icons) {
+      ctx.strokeStyle = 'rgba(70, 130, 90, 0.55)'
+      ctx.strokeRect(ic.x, ic.y, ic.w, ic.h)
+      ctx.fillStyle = 'rgba(40, 80, 50, 0.75)'
+      ctx.fillText(shortName(ic.name, 8), ic.x, ic.y + ic.h + 10)
+    }
+    ctx.restore()
+  }
+  for (const p of pets) {
+    const ic = p.perchIconId ? iconById.get(p.perchIconId) : null
+    if (!ic || !p.pose || p.state !== 'perch') continue
+    const pulse = 0.68 + 0.32 * Math.sin(now * 2.6 + p.phase)
+    if (p.edge) {
+      ctx.save()
+      ctx.strokeStyle = p.def.accent
+      ctx.globalAlpha = 0.42 * pulse
+      ctx.lineWidth = 2.4
+      ctx.lineCap = 'round'
+      ctx.shadowColor = p.def.accent
+      ctx.shadowBlur = 6
+      ctx.beginPath()
+      ctx.moveTo(p.edge.x1, p.edge.y1)
+      ctx.lineTo(p.edge.x2, p.edge.y2)
+      ctx.stroke()
+      ctx.restore()
+    }
+    if (p.grips.length) {
+      for (const g of p.grips) {
+        ctx.save()
+        ctx.globalAlpha = 0.85 * pulse
+        ctx.beginPath()
+        ctx.arc(g.x, g.y, 3.2, 0, Math.PI * 2)
+        ctx.fillStyle = '#FFFDF4'
+        ctx.fill()
+        ctx.lineWidth = 1.3
+        ctx.strokeStyle = p.def.accent
+        ctx.stroke()
+        ctx.restore()
+      }
+    }
+  }
+}
+
 interface DrawBubbleOpts {
   anchorX: number
   anchorY: number
@@ -1373,7 +1687,7 @@ function drawHintBar(now: number): void {
   const remain = hintHideAt - now
   if (remain <= 0) return
   const alpha = remain < 1.5 ? clamp(remain / 1.5, 0, 1) : 1
-  const text = '悬停宠物 → 点快捷条六种互动 / 休息 · 拖到图标上认住并选中 · 右键更多 / 调亮度'
+  const text = '宠物在图标顶/表面/边缘站立·坐下·悬挂·趴着·攀爬·跳跃 · 不打开图标 · 悬停宠物可六互动 / 休息'
   ctx.save()
   ctx.globalAlpha = alpha
   ctx.font = `12px ${FONT}`
@@ -1485,31 +1799,37 @@ function drawBrightPanel(): void {
 
 function drawOverlay(now: number): void {
   ctx.clearRect(0, 0, W, H)
+  drawPerchVisuals(now)
   drawIconMarkers(now)
   drawFx()
 
   for (const p of pets) {
-    const lift = p.lift + (p.walking ? Math.abs(Math.sin(now * 10 + p.phase)) * 3.2 : 0)
-    const headY = p.y - petH - lift
+    const bodyBox = petBounds(p)
+    const headY = bodyBox.y
 
-    // WebGL 不可用时的降级：用物种代表色的圆团代替手办，保证互动仍可进行
+    // WebGL 不可用时的降级：用物种代表色的圆团代替手办，保证图标动作仍可进行
     if (!renderer3d) {
-      const cy = p.y - lift - petH * 0.5
+      const cy = -petH * 0.5
       ctx.save()
+      ctx.translate(p.x, p.y - p.lift)
+      if (p.pose) {
+        ctx.rotate(-p.pose.rotZ)
+        ctx.scale(p.pose.scale * p.pose.scaleX, p.pose.scale * p.pose.scaleY)
+      }
       ctx.fillStyle = p.def.accent
       ctx.beginPath()
-      ctx.ellipse(p.x, cy, petW * 0.46, petH * 0.48, p.tilt, 0, Math.PI * 2)
+      ctx.ellipse(0, cy, petW * 0.46, petH * 0.48, p.tilt, 0, Math.PI * 2)
       ctx.fill()
       ctx.fillStyle = '#FFFFFF'
       const dx = p.facing * petW * 0.12
       ctx.beginPath()
-      ctx.arc(p.x - petW * 0.14 + dx, cy - petH * 0.08, petH * 0.07, 0, Math.PI * 2)
-      ctx.arc(p.x + petW * 0.14 + dx, cy - petH * 0.08, petH * 0.07, 0, Math.PI * 2)
+      ctx.arc(-petW * 0.14 + dx, cy - petH * 0.08, petH * 0.07, 0, Math.PI * 2)
+      ctx.arc(petW * 0.14 + dx, cy - petH * 0.08, petH * 0.07, 0, Math.PI * 2)
       ctx.fill()
       ctx.fillStyle = '#33402F'
       ctx.beginPath()
-      ctx.arc(p.x - petW * 0.14 + dx, cy - petH * 0.08, petH * 0.032, 0, Math.PI * 2)
-      ctx.arc(p.x + petW * 0.14 + dx, cy - petH * 0.08, petH * 0.032, 0, Math.PI * 2)
+      ctx.arc(-petW * 0.14 + dx, cy - petH * 0.08, petH * 0.032, 0, Math.PI * 2)
+      ctx.arc(petW * 0.14 + dx, cy - petH * 0.08, petH * 0.032, 0, Math.PI * 2)
       ctx.fill()
       ctx.restore()
     }
@@ -1610,6 +1930,7 @@ function buildDraws(now: number): DeskPetDraw[] {
       breath: 1 + Math.sin(now * 2.1 + p.phase) * 0.018 + (p.state === 'drag' ? 0.02 : 0),
       phase: p.phase,
       dragging: p.state === 'drag',
+      pose: p.pose ?? undefined,
       plant: {
         petId: view.petId,
         reaction: view.reaction,
@@ -1717,6 +2038,9 @@ async function boot(): Promise<void> {
     icons: icons.length,
     source: payloadSource,
     iconSize,
+    cellW,
+    cellH,
+    openItemCalls,
     screen: { w: W, h: H },
     brightness: renderer3d ? renderer3d.getBrightness() : brightness,
     brightPanelOpen,
@@ -1728,8 +2052,47 @@ async function boot(): Promise<void> {
       state: p.state,
       bonded: p.bondedId,
       target: p.targetIconId,
+      perchAction: p.perchAction,
+      perchIconId: p.perchIconId,
+      perchSpot: p.perch?.spot ?? null,
+      pose: p.pose ? { ...p.pose } : null,
+      available: p.perchIconId && iconById.has(p.perchIconId)
+        ? availablePerchActions(iconById.get(p.perchIconId)!, makePerchContext(p))
+        : [],
       bubble: p.bubble?.title ?? null
     }))
+  })
+  // 图标视觉互动调试入口：强制指定动作 / 图标，便于自动化验证七种动作与几何适配
+  ;(window as unknown as { __dpetPerch?: (cmd: Record<string, unknown>) => unknown }).__dpetPerch = (cmd) => {
+    const action = typeof cmd.action === 'string' ? cmd.action : undefined
+    const species = typeof cmd.species === 'string' ? cmd.species : undefined
+    const iconIndex = typeof cmd.iconIndex === 'number' ? cmd.iconIndex : -1
+    const p = (species ? pets.find((q) => q.def.species === species) : undefined) ?? pets[0]
+    const ic = iconIndex >= 0 ? icons[iconIndex] : (p.perchIconId ? iconById.get(p.perchIconId) : undefined) ?? icons[0]
+    if (!p || !ic) return { ok: false, reason: 'no target' }
+    if (action === 'jump' || action === 'travel' || action === 'move') {
+      const hop = chooseNextIcon(ic, makePerchContext(p), new Set())
+      const dest = hop?.ic ?? icons.find((o) => o.id !== ic.id)
+      if (!dest) return { ok: false, reason: 'no neighboring icon' }
+      if (action === 'move') { beginPerch(p, dest, 'stand'); return { ok: true, action: 'stand', iconId: dest.id } }
+      startIconTravel(p, dest, action === 'jump' ? 'jump' : 'travel')
+      return { ok: true, action, iconId: dest.id, from: ic.id }
+    }
+    beginPerch(p, ic, action as PerchAction | undefined)
+    return { ok: true, action: p.perchAction, iconId: ic.id, spot: p.perch?.spot, x: Math.round(p.x), y: Math.round(p.y), pose: p.pose }
+  }
+  ;(window as unknown as { __dpetIconGuides?: (on: boolean) => void }).__dpetIconGuides = (on) => { debugIconGuides = !!on }
+  // 调试：注入/清空图标快照，验证无目标降级与不同尺寸/排列下的自动适配（不影响真实桌面）
+  ;(window as unknown as { __dpetSetIcons?: (payload: DesktopIconsPayload | null) => unknown }).__dpetSetIcons = (payload) => {
+    applyPayload(payload ?? {
+      icons: [], iconSize, cellW, cellH,
+      screen: { x: 0, y: 0, width: W, height: H }, source: 'none', updatedAt: Date.now()
+    })
+    return (window as unknown as { __dpetDebug?: () => unknown }).__dpetDebug?.()
+  }
+  ;(window as unknown as { __dpetIconLayout?: () => unknown }).__dpetIconLayout = () => ({
+    iconSize, cellW, cellH, source: payloadSource,
+    icons: icons.map((ic) => ({ id: ic.id, name: ic.name, kind: ic.kind, x: ic.x, y: ic.y, w: ic.w, h: ic.h, actions: availablePerchActions(ic, makePerchContext(null)) }))
   })
 }
 
