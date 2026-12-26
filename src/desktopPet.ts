@@ -18,6 +18,10 @@ import {
   airPose, availablePerchActions, chooseNextIcon, choosePerchAction, climbAt,
   planPerch, type GripMark, type PerchAction, type PerchContext, type PerchPlan, type PerchPose
 } from './desktopPet/iconPerch'
+import {
+  approach, approachPose, bounceArc, breathWave, clamp as mClamp, smoothstep,
+  type MotionPose
+} from './pet/motion'
 import type { PetSpecies } from './pet/PetRenderer'
 import { PETS } from './pet/plant/core/pets'
 import type { ActionId, ReactionKind } from './pet/plant/core/types'
@@ -146,11 +150,13 @@ function fallbackToDefault(p: DPet, message?: string): void {
   p.perchT = 0
   p.perchDur = 0
   p.perchDirty = false
-  p.pose = null
+  setPoseTarget(p, null, false)
+  p.poseSway = 0
   p.grips = []
   p.edge = null
-  p.lift = 0
-  p.liftV = 0
+  // 空中失去目标时自然回落，不把高度直接清零
+  if (p.lift > 0.5) p.liftV = Math.min(p.liftV, -140)
+  else { p.lift = 0; p.liftV = 0 }
   p.targetIconId = null
   p.afterWalk = 'idle'
   p.state = 'idle'
@@ -334,6 +340,18 @@ interface DPet {
   pose: PerchPose | null
   grips: GripMark[]
   edge: PerchPlan['edge']
+  /** 连续视觉朝向（-1..1，逻辑 facing 保持离散不变） */
+  facingFrac: number
+  /** 当前渲染姿势 / 目标姿势（帧间阻尼追踪，避免姿势瞬跳） */
+  poseCur: MotionPose | null
+  poseTarget: MotionPose | null
+  /** 姿势上的轻量次级摆动（呼吸/悬挂摇曳/攀爬起伏） */
+  poseSway: number
+  /** 起跳蓄力 / 落地缓冲的压扁弹簧 */
+  squash: number
+  squashV: number
+  /** 悬停淡入淡出，避免硬冻结 */
+  hoverBlend: number
   /** 图标间跳跃 / 移动的起止锚点与抛物线参数 */
   moveFromX: number
   moveFromY: number
@@ -387,6 +405,13 @@ function initPets(): void {
       turnT: 0,
       lastFacing: i < 4 ? 1 : -1,
       lastRuleId: null,
+      facingFrac: i < 4 ? 1 : -1,
+      poseCur: null,
+      poseTarget: null,
+      poseSway: 0,
+      squash: 0,
+      squashV: 0,
+      hoverBlend: 0,
       perch: null,
       perchIconId: null,
       perchAction: null,
@@ -452,8 +477,49 @@ function faceTo(p: DPet, tx: number): void {
   p.facing = tx >= p.x ? 1 : -1
 }
 
+const DEFAULT_MOTION_POSE: MotionPose = {
+  scale: 1, scaleX: 1, scaleY: 1, rotZ: 0, shadow: true, shadowAlpha: 1
+}
+
+/** 设置姿势目标；首次进入姿势时从当前姿态无缝起步，之后逐帧阻尼过渡 */
+function setPoseTarget(p: DPet, target: MotionPose | null, snap = false): void {
+  if (target) {
+    p.poseTarget = { ...target }
+    if (snap || !p.poseCur) p.poseCur = { ...target }
+  } else {
+    p.poseTarget = null
+    if (snap) p.poseCur = null
+  }
+}
+
+/** 叠加压扁弹簧与次级摆动，得到这一帧真正交给渲染器的姿势 */
+function renderPose(p: DPet): PerchPose | null {
+  const base = p.poseCur
+  if (!base && Math.abs(p.squash) < 0.002 && Math.abs(p.poseSway) < 0.001) return null
+  const b = base ?? DEFAULT_MOTION_POSE
+  const sq = mClamp(p.squash, -0.16, 0.2)
+  return {
+    scale: b.scale,
+    scaleX: b.scaleX * (1 - sq * 0.55),
+    scaleY: b.scaleY * (1 + sq),
+    rotZ: b.rotZ + p.poseSway,
+    shadow: b.shadow,
+    shadowAlpha: b.shadowAlpha
+  }
+}
+
+function landSquash(p: DPet, strength = 0.12): void {
+  // 通过弹簧速度蓄压而不是直接改位置，落地缓冲在 ~70ms 内自然压下去
+  p.squashV = Math.max(p.squashV, strength * 17)
+}
+
 function hop(p: DPet, power = 150): void {
   p.liftV = Math.max(p.liftV, power)
+  // 起跳前的轻微下蹲蓄力，让起势不再突兀
+  if (p.lift <= 0.5) {
+    p.squash = Math.min(p.squash, -0.035)
+    p.squashV = Math.min(p.squashV, -0.55)
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -976,12 +1042,12 @@ function beginPerch(p: DPet, ic: DesktopIconInfo, action?: PerchAction): void {
   p.afterWalk = 'perch'
   p.lift = 0
   p.liftV = 0
-  p.pose = { ...plan.pose }
+  // 姿势与锚点都平滑过渡，不在同一图标换姿势 / 落地时瞬跳
+  setPoseTarget(p, plan.pose, false)
+  p.poseSway = 0
   p.grips = plan.grips
   p.edge = plan.edge
   p.facing = plan.facing
-  p.x = plan.x
-  p.y = plan.y
   p.joy = Math.max(p.joy, 0.45)
   if (!p.bubble || p.bubble.kind !== 'reaction') {
     say(p, `${PERCH_LABEL[act]}「${shortName(ic.name)}」`, undefined, 1.8, 'info')
@@ -1006,7 +1072,9 @@ function startIconTravel(p: DPet, ic: DesktopIconInfo, mode: 'jump' | 'travel'):
   p.stateT = 0
   p.lift = 0
   p.liftV = 0
-  p.pose = airPose(mode, clamp(plan.pose.scale, 0.62, 1.18))
+  p.squash = Math.min(p.squash, -0.07)
+  setPoseTarget(p, airPose(mode, clamp(plan.pose.scale, 0.62, 1.18)), false)
+  p.poseSway = 0
   p.perch = null
   p.perchIconId = null
   p.grips = []
@@ -1090,6 +1158,27 @@ function updatePets(dt: number, now: number): void {
     }
     if (p.turnT > 0) p.turnT = Math.max(0, p.turnT - dt)
 
+    // 连续转向 + 姿势阻尼追踪（帧率无关，启动/停止/切换不瞬跳）
+    p.facingFrac = approach(p.facingFrac, p.facing, dt, 0.15)
+    // 次级摆动默认柔和归零，由悬停/栖息分支各自写入
+    p.poseSway = approach(p.poseSway, 0, dt, 0.12)
+    if (p.poseTarget) {
+      // 悬吊 ↔ 站立这类大角度切换放慢收势，小调整保持轻快
+      const turnGap = p.poseCur ? Math.abs(p.poseTarget.rotZ - p.poseCur.rotZ) : 0
+      const poseTau = 0.13 + 0.14 * Math.min(1, turnGap / 2.2)
+      p.poseCur = p.poseCur ? approachPose(p.poseCur, p.poseTarget, dt, poseTau) : { ...p.poseTarget }
+    } else if (p.poseCur) {
+      p.poseCur = approachPose(p.poseCur, DEFAULT_MOTION_POSE, dt, 0.18)
+      if (Math.abs(p.poseCur.rotZ) < 0.008 && Math.abs(p.poseCur.scaleY - 1) < 0.008 &&
+          Math.abs(p.poseCur.scaleX - 1) < 0.008) {
+        p.poseCur = null
+      }
+    }
+    // 压扁弹簧：起跳蓄力 / 落地缓冲自然回弹
+    p.squashV += (-p.squash * 175 - p.squashV * 17) * dt
+    p.squash = clamp(p.squash + p.squashV * dt, -0.16, 0.2)
+    p.pose = renderPose(p)
+
     // 垂直弹跳（图标上的动作 / 跳跃 / 跨图标移动由各自状态直接控制 lift，不套重力）
     const customLift = p.state === 'perch' || p.state === 'bond' ||
       (p.state === 'walk' && (p.afterWalk === 'jump' || p.afterWalk === 'travel'))
@@ -1102,8 +1191,10 @@ function updatePets(dt: number, now: number): void {
         p.lift += p.liftV * dt
         if (p.lift <= 0) {
           p.lift = 0
-          if (p.liftV < -140) p.liftV = -p.liftV * 0.32
-          else p.liftV = 0
+          if (p.liftV < -140) {
+            landSquash(p, clamp(-p.liftV / 1100, 0.05, 0.15))
+            p.liftV = -p.liftV * 0.26
+          } else p.liftV = 0
         }
       }
     } else if (p.state === 'drag') {
@@ -1116,13 +1207,16 @@ function updatePets(dt: number, now: number): void {
       continue
     }
 
-    // —— 悬停：暂停漫游，转身看鼠标 ——
-    if (hoverPet === p) {
+    // —— 悬停：暂停路径进度，柔和转身看鼠标；姿态插值与呼吸继续，不硬冻结 ——
+    const hovering = hoverPet === p
+    p.hoverBlend = approach(p.hoverBlend, hovering ? 1 : 0, dt, hovering ? 0.14 : 0.2)
+    if (hovering) {
       p.hoverT += dt
       faceTo(p, mouse.x)
       let targetTilt = clamp((mouse.x - p.x) / 260, -0.16, 0.16)
       if (mouse.y < p.y - petH * 0.8) targetTilt += 0.06
-      p.tilt += (targetTilt - p.tilt) * Math.min(1, dt * 8)
+      p.tilt = approach(p.tilt, targetTilt, dt, 0.11)
+      p.poseSway = Math.sin(now * 1.6 + p.phase) * 0.012
       continue
     }
     p.hoverT = 0
@@ -1151,28 +1245,27 @@ function updatePets(dt: number, now: number): void {
       let ay = plan.y
       let grips = plan.grips
       let lift = 0
-      const pose: PerchPose = { ...plan.pose }
       if (plan.action === 'climb') {
         const prog = clamp(p.perchT / Math.max(0.4, p.perchDur), 0, 1)
         const c = climbAt(ic, plan, prog, ctx)
         ax = c.x; ay = c.y; lift = c.lift; grips = c.grips
-        pose.rotZ += Math.sin(now * 11 + p.phase) * 0.05
+        p.poseSway = Math.sin(now * 11 + p.phase) * 0.05
       } else if (plan.action === 'hang') {
         const sway = Math.sin(now * 2.3 + p.phase)
-        pose.rotZ += sway * 0.075
+        p.poseSway = sway * 0.075
         ax = plan.x + sway * ic.w * 0.06
       } else {
-        pose.rotZ += Math.sin(now * 1.7 + p.phase) * 0.025
+        p.poseSway = Math.sin(now * 1.7 + p.phase) * 0.025
       }
       p.facing = plan.facing
-      const follow = wasDirty ? 1 : Math.min(1, dt * 12)
+      setPoseTarget(p, plan.pose, false)
+      const follow = wasDirty ? 1 : Math.min(1, dt * 10)
       p.x += (ax - p.x) * follow
       p.y += (ay - p.y) * follow
       p.lift = lift
-      p.pose = pose
       p.grips = grips
       p.edge = plan.edge
-      p.tilt += (Math.sin(now * 1.7 + p.phase) * 0.025 - p.tilt) * Math.min(1, dt * 7)
+      p.tilt = approach(p.tilt, Math.sin(now * 1.7 + p.phase) * 0.025, dt, 0.14)
 
       if (p.perchT >= p.perchDur) {
         p.perchT = 0
@@ -1253,21 +1346,24 @@ function updatePets(dt: number, now: number): void {
       p.moveToY = dest.y
       if (p.perchDirty) { p.moveFromX = p.x; p.moveFromY = p.y; p.perchDirty = false }
       const prog = clamp(p.stateT / Math.max(0.15, p.moveDur), 0, 1)
-      const ease = prog * prog * (3 - 2 * prog)
+      const ease = smoothstep(prog)
       p.x = p.moveFromX + (p.moveToX - p.moveFromX) * ease
       p.y = p.moveFromY + (p.moveToY - p.moveFromY) * ease
+      // 触地一阶导数为 0 的平滑小跳弧，消除 abs(sin) 的折角抖动
+      const hops = Math.max(1, Math.round(p.moveDur / 0.42))
       const arc = p.afterWalk === 'travel'
-        ? Math.abs(Math.sin(prog * Math.PI * Math.max(1, Math.round(p.moveDur / 0.42))))
-        : Math.sin(prog * Math.PI)
+        ? bounceArc((prog * hops) % 1)
+        : bounceArc(prog)
       p.lift = arc * p.moveArc
       p.facing = p.moveToX >= p.moveFromX ? 1 : -1
       p.walking = true
-      p.tilt = Math.sin(prog * Math.PI * 2 + p.phase) * 0.06
-      p.pose = airPose(p.afterWalk, dest.pose.scale)
+      p.tilt = approach(p.tilt, Math.sin(prog * Math.PI * 2 + p.phase) * 0.06, dt, 0.08)
+      p.poseSway = 0
+      setPoseTarget(p, airPose(p.afterWalk, dest.pose.scale), false)
       if (prog >= 1) {
         p.lift = 0
         p.liftV = 0
-        p.y = p.moveToY
+        landSquash(p, 0.09)
         beginPerch(p, ic, choosePerchAction(ic, ctx, p.perchAction))
         burst(p.x, p.y - petH * 0.7, 'star', '#FFF0A8', 3, 60)
       }
@@ -1804,8 +1900,9 @@ function drawOverlay(now: number): void {
   drawFx()
 
   for (const p of pets) {
+    const lift = p.lift + (p.walking ? bounceArc((now * 1.6 + p.phase) % 1) * 3.2 : 0)
     const bodyBox = petBounds(p)
-    const headY = bodyBox.y
+    const headY = bodyBox.y - lift + p.lift
 
     // WebGL 不可用时的降级：用物种代表色的圆团代替手办，保证图标动作仍可进行
     if (!renderer3d) {
@@ -1916,8 +2013,10 @@ api.onModelBrightness((v) => {
 function buildDraws(now: number): DeskPetDraw[] {
   const out: DeskPetDraw[] = []
   for (const p of pets) {
-    const lift = p.lift + (p.walking ? Math.abs(Math.sin(now * 10 + p.phase)) * 3.2 : 0)
+    const lift = p.lift + (p.walking ? bounceArc((now * 1.6 + p.phase) % 1) * 3.2 : 0)
     const view = rules.view(p.def.species, Date.now())
+    // 呼吸幅度随悬停淡入淡出连续变化，不在状态边界上突变
+    const liveliness = 0.72 + 0.46 * (1 - p.hoverBlend)
     out.push({
       id: p.def.id,
       species: p.def.species,
@@ -1926,8 +2025,9 @@ function buildDraws(now: number): DeskPetDraw[] {
       lift,
       modelH: petH,
       facing: p.facing,
+      facingFrac: p.facingFrac,
       tilt: p.tilt,
-      breath: 1 + Math.sin(now * 2.1 + p.phase) * 0.018 + (p.state === 'drag' ? 0.02 : 0),
+      breath: breathWave(now, p.phase, liveliness) + (p.state === 'drag' ? 0.02 : 0),
       phase: p.phase,
       dragging: p.state === 'drag',
       pose: p.pose ?? undefined,
@@ -2056,6 +2156,9 @@ async function boot(): Promise<void> {
       perchIconId: p.perchIconId,
       perchSpot: p.perch?.spot ?? null,
       pose: p.pose ? { ...p.pose } : null,
+      facingFrac: Math.round(p.facingFrac * 100) / 100,
+      squash: Math.round(p.squash * 1000) / 1000,
+      hoverBlend: Math.round(p.hoverBlend * 100) / 100,
       available: p.perchIconId && iconById.has(p.perchIconId)
         ? availablePerchActions(iconById.get(p.perchIconId)!, makePerchContext(p))
         : [],

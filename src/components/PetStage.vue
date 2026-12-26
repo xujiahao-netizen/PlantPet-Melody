@@ -200,7 +200,8 @@ function bodyPose(kind: ReactionKind | null, p: number, t: number): { dx: number
   if (!kind) return { dx, lift, tilt, yaw, sx, sy }
   const c = Math.min(1, Math.max(0, p))
   const w = Math.sin(Math.PI * c)
-  const bounce = Math.abs(Math.sin(c * Math.PI * 2)) * (1 - c)
+  // 平滑双跳弧：起止与触地一阶导数为 0，避免 abs(sin) 的折角
+  const bounce = Math.sin(c * Math.PI * 2) ** 2 * (1 - c)
   switch (kind) {
     case 'resist':
       dx = -0.06 * w
@@ -263,10 +264,15 @@ function bodyPose(kind: ReactionKind | null, p: number, t: number): { dx: number
   return { dx, lift, tilt, yaw, sx, sy }
 }
 
+let smoothBody: ReturnType<typeof bodyPose> | null = null
+let lastFrameMs = 0
+
 function frame(now: number): void {
   if (disposed || !renderer || !scene || !camera) return
   raf = requestAnimationFrame(frame)
   const t = now / 1000
+  const dt = Math.min(0.05, Math.max(0, (now - lastFrameMs) / 1000))
+  lastFrameMs = now
   let p = 0
   let kind: ReactionKind | null = null
   if (currentReact) {
@@ -280,7 +286,19 @@ function frame(now: number): void {
     }
   }
   if (node) {
-    const b = bodyPose(kind, p, t)
+    const target = bodyPose(kind, p, t)
+    // 反应切换 / 收尾的帧间阻尼，避免旧动作峰值瞬间归零
+    if (!smoothBody) smoothBody = { ...target }
+    const k = 1 - Math.exp(-dt / (kind ? 0.055 : 0.14))
+    const b = {
+      dx: smoothBody.dx + (target.dx - smoothBody.dx) * k,
+      lift: smoothBody.lift + (target.lift - smoothBody.lift) * k,
+      tilt: smoothBody.tilt + (target.tilt - smoothBody.tilt) * k,
+      yaw: smoothBody.yaw + (target.yaw - smoothBody.yaw) * k,
+      sx: smoothBody.sx + (target.sx - smoothBody.sx) * k,
+      sy: smoothBody.sy + (target.sy - smoothBody.sy) * k
+    }
+    smoothBody = b
     node.position.set(b.dx, b.lift, 0)
     node.rotation.z = b.tilt
     node.rotation.y = b.yaw

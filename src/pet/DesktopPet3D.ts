@@ -14,6 +14,7 @@ import type { PlantDrawInfo } from './PetRenderer'
 import { createStageRig, type StageRig } from './plant/stageRig'
 import { computeOrganPose } from './plant/rigModel'
 import type { PerchPose } from '../desktopPet/iconPerch'
+import { turnScale, clamp } from './motion'
 
 const MODEL_FILE: Record<PetSpecies, string> = {
   leaf: 'leaf3d.glb',  flower: 'sunflower.glb',
@@ -42,6 +43,8 @@ export interface DeskPetDraw {  id: string
   modelH: number
   /** +1 面朝右，-1 面朝左 */
   facing: number
+  /** 连续朝向 -1..1（转向时经过侧身压扁，避免瞬间镜像翻转） */
+  facingFrac?: number
   tilt: number
   breath: number
   phase: number
@@ -330,12 +333,15 @@ export class DesktopPet3D {
       node.visible = true
       const pose = d.pose
       const k = pose?.scale ?? 1
-      const sx = d.modelH * k * (pose?.scaleX ?? 1) * (d.facing < 0 ? -1 : 1)
+      const f = clamp(d.facingFrac ?? d.facing, -1, 1)
+      const sx = d.modelH * k * (pose?.scaleX ?? 1) * turnScale(f)
       const sy = d.modelH * k * (pose?.scaleY ?? 1) * d.breath
       node.position.set(d.x, this.h - (d.y - d.lift), 0)
       node.scale.set(sx, sy, d.modelH * k)
-      node.rotation.z = -d.tilt * (d.facing < 0 ? -1 : 1) + (pose?.rotZ ?? 0)
-      node.rotation.y = (d.facing < 0 ? -1 : 1) * 0.16
+      // 倾斜也随朝向连续过零，避免转向中点 tilt 符号瞬跳
+      node.rotation.z = -d.tilt * f + (pose?.rotZ ?? 0)
+      // 转向时绕 y 平滑回正，正立时维持原 0.16 弧度浮雕角（外观不变）
+      node.rotation.y = f * 0.16
       const shadow = node.userData.shadow as THREE.Mesh | undefined
       if (shadow) {
         shadow.visible = pose?.shadow !== false

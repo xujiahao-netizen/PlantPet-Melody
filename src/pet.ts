@@ -19,6 +19,7 @@
 import type { AudioLinkState, PetConfig } from '../shared/types'
 import { ParticlePool, type ParticleKind, type MotionMode } from './pet/PetParticles'
 import { PetRenderer, hueShift, CLIMB_VINES, vinePoint, type VineDef, type PetDef, type PetDraw, type PetSpecies } from './pet/PetRenderer'
+import { approach, smoothstep } from './pet/motion'
 import { Pet3DRenderer } from './pet/Pet3DRenderer'
 import { AudioLinker } from './pet/AudioLinker'
 import { PETS } from './pet/plant/core/pets'
@@ -420,6 +421,9 @@ interface GardenPet {
   climbT: number
   /** 下次自动爬藤的模拟时间 ms */
   nextClimbAt: number
+  /** 爬藤起点：从当前站位平滑接近藤端，避免开始攀爬时横向瞬移 */
+  climbFromX: number
+  climbFromY: number
   /** 规则反应气泡（规则编号 + 反应类型 + 台词 + 数值变化） */
   bubble: { brief: ReactionBrief; until: number; tone: BubbleTone } | null
   /** 最近一次命中的规则编号（调试/自检用） */
@@ -501,6 +505,7 @@ function makePet(def: PetDef, big: boolean, slot: number, x: number, y: number, 
     fxAt: 0, hoverFxAt: 0, orbitAt: 0, zzzAt: 0,
     climbMode: 'ground', climbVine: null, climbU: 1, climbDir: -1,
     climbT: 0, nextClimbAt: 8000 + rng() * 40000,
+    climbFromX: x, climbFromY: y,
     bubble: null, lastRuleId: null
   }
 }
@@ -1307,6 +1312,8 @@ function updateClimb(p: GardenPet, t: number, dt: number): boolean {
       p.climbMode = 'up'
       p.climbT = 0
       p.climbU = 1
+      p.climbFromX = p.x
+      p.climbFromY = p.y
       p.lift = 0
       p.liftV = 0
     }
@@ -1318,13 +1325,13 @@ function updateClimb(p: GardenPet, t: number, dt: number): boolean {
   if (p.climbMode === 'up') {
     const dur = 1600
     const k = Math.min(1, p.climbT / dur)
-    const ek = 1 - Math.pow(1 - k, 3)
-    const end = vinePoint(v, 1)
+    const ek = smoothstep(k)
     const tgt = vinePoint(v, 0.9)
-    p.x = end.x + (tgt.x - end.x) * ek
-    p.y = p.homeY + (tgt.y - p.homeY) * ek
+    // 从当前站位平滑靠向藤端，起止速度为 0，避免进入爬藤时横向瞬移
+    p.x = p.climbFromX + (tgt.x - p.climbFromX) * ek
+    p.y = p.climbFromY + (tgt.y - p.climbFromY) * ek
     p.lift = 0
-    p.tilt = Math.sin(t * 2 + p.phase) * 0.12
+    p.tilt = approach(p.tilt, Math.sin(t * 2 + p.phase) * 0.12, dt, 0.11)
     if (k >= 1) {
       p.climbMode = 'hang'
       p.climbT = 0
@@ -1339,7 +1346,7 @@ function updateClimb(p: GardenPet, t: number, dt: number): boolean {
     p.x = vp.x + Math.sin(t * 2.2 + p.phase) * 1.5
     p.y = vp.y
     p.lift = 0
-    p.tilt = Math.sin(t * 1.8 + p.phase) * 0.14
+    p.tilt = approach(p.tilt, Math.sin(t * 1.8 + p.phase) * 0.14, dt, 0.11)
     if (p.climbT > 4500) {
       p.climbMode = 'down'
       p.climbT = 0
@@ -1347,16 +1354,17 @@ function updateClimb(p: GardenPet, t: number, dt: number): boolean {
   } else if (p.climbMode === 'down') {
     const dur = 1300
     const k = Math.min(1, p.climbT / dur)
-    const ek = k * k
+    const ek = smoothstep(k)
     const cur = vinePoint(v, p.climbU)
     p.x = cur.x + (p.homeX - cur.x) * ek
     p.y = cur.y + (p.homeY - cur.y) * ek
     p.lift = 0
-    p.tilt = Math.sin(t * 2 + p.phase) * 0.1
+    p.tilt = approach(p.tilt, Math.sin(t * 2 + p.phase) * 0.1, dt, 0.11)
     if (k >= 1) {
       p.climbMode = 'ground'
       p.climbT = 0
       p.climbVine = null
+      p.vx = 0
       p.nextClimbAt = now + 20000 + Math.random() * 30000
     }
   }
@@ -1411,7 +1419,7 @@ function updatePets(t: number, dt: number): void {
         clamp(p.vx * 0.0011, -0.26, 0.26) +
         Math.sin(t * 1.15 * swayFreq + p.phase) * 0.028 +
         (p.dragging ? Math.sin(t * 6.5 + p.phase) * 0.16 : 0)
-      p.tilt += (targetTilt - p.tilt) * Math.min(1, dt * 9)
+      p.tilt = approach(p.tilt, targetTilt, dt, 0.11)
     }
 
     // 情绪与睡意（爬藤时保持清醒）
@@ -1453,8 +1461,8 @@ function updatePets(t: number, dt: number): void {
     const tgy = near || p.hover || p.dragging
       ? clamp(dy / 95, -1, 1)
       : Math.sin(t * 0.37 + p.phase * 1.7) * 0.18
-    p.gazeX += (tgx - p.gazeX) * Math.min(1, dt * 6)
-    p.gazeY += (tgy - p.gazeY) * Math.min(1, dt * 6)
+    p.gazeX = approach(p.gazeX, tgx, dt, 0.16)
+    p.gazeY = approach(p.gazeY, tgy, dt, 0.16)
   }
 }
 

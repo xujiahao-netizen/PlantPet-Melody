@@ -155,22 +155,33 @@ def main():
     new_idx = remap[new_idx]
     print(f'  保留三角形 {len(new_idx) // 3}，紧凑化顶点 {len(new_pos)}')
 
-    # 重建 BIN：保留所有贴图 bufferView（img bufferView 原字节不动），
-    # 追加新的 POSITION / NORMAL / TEXCOORD_0 / indices 四个 bufferView。
+    # 重建 BIN：只保留仍被贴图 / 其它 accessor 引用的 bufferView，剔除孤立旧段，
+    # 再追加新的 POSITION / NORMAL / TEXCOORD_0 / indices 四个 bufferView。
     nrm = acc_view(js, bb, prim['attributes']['NORMAL'], '<f4', 3)[used]
     mesh_ais = {pos_ai, prim['attributes']['NORMAL'], uv_ai, idx_ai}
-    old_bvs = set(js['accessors'][ai]['bufferView'] for ai in mesh_ais)
-    keep_bvs = [i for i in range(len(js['bufferViews'])) if i not in old_bvs]
+    keep_bvs = sorted(
+        {iv['bufferView'] for iv in js.get('images', []) if 'bufferView' in iv} |
+        {a['bufferView'] for ai, a in enumerate(js['accessors']) if ai not in mesh_ais and 'bufferView' in a}
+    )
+    bv_map = {old: new for new, old in enumerate(keep_bvs)}
+    new_bv_defs = []
     out = bytearray()
-    new_bv = {}
     for bi in keep_bvs:
         bv = js['bufferViews'][bi]
         start = bv.get('byteOffset', 0)
         end = start + bv['byteLength']
         while len(out) % 4:
             out.append(0)
-        new_bv[bi] = (len(out), bv['byteLength'])
+        desc = dict(bv)
+        desc['byteOffset'] = len(out)
+        new_bv_defs.append(desc)
         out.extend(bb[start:end])
+    for iv in js.get('images', []):
+        if 'bufferView' in iv:
+            iv['bufferView'] = bv_map[iv['bufferView']]
+    for ai, a in enumerate(js['accessors']):
+        if ai not in mesh_ais and 'bufferView' in a:
+            a['bufferView'] = bv_map[a['bufferView']]
     arrays = [
         (pos_ai, new_pos, '<f4'),
         (prim['attributes']['NORMAL'], nrm, '<f4'),
@@ -182,11 +193,12 @@ def main():
         raw = np.ascontiguousarray(arr, dtype=dtype).tobytes()
         while len(out) % 4:
             out.append(0)
-        bv_idx = len(js['bufferViews'])
-        js['bufferViews'].append({'buffer': 0, 'byteOffset': len(out), 'byteLength': len(raw), 'target':
-                                  34963 if ai == idx_ai else 34962})
+        bv_idx = len(new_bv_defs)
+        new_bv_defs.append({'buffer': 0, 'byteOffset': len(out), 'byteLength': len(raw), 'target':
+                            34963 if ai == idx_ai else 34962})
         out.extend(raw)
         new_buffers[ai] = (bv_idx, len(out) - len(raw), len(arr))
+    js['bufferViews'] = new_bv_defs
     for ai, (bv_idx, byte_off, count) in new_buffers.items():
         js['accessors'][ai]['bufferView'] = bv_idx
         js['accessors'][ai]['byteOffset'] = 0  # 绝对偏移已写在 bufferView.byteOffset
@@ -194,9 +206,6 @@ def main():
         if ai == pos_ai:
             js['accessors'][ai]['min'] = [float(v) for v in new_pos.min(axis=0)]
             js['accessors'][ai]['max'] = [float(v) for v in new_pos.max(axis=0)]
-    # 保留旧 bufferViews 的描述，仅重排其 byteOffset
-    for bi in keep_bvs:
-        js['bufferViews'][bi]['byteOffset'] = new_bv[bi][0]
     js['buffers'][0]['byteLength'] = len(out)
     write_glb(path, js, bytes(out))
     print(f'  写出 {path} ({path.stat().st_size / 1e6:.2f} MB)')

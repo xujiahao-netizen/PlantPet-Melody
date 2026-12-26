@@ -51,6 +51,13 @@ const CAMERA_FOV = 26
 
 /** 待机动作：没人动它们时轮流摆出的"无聊小动作" */
 type IdleKind = 'rest' | 'tilt' | 'look' | 'hop' | 'sway' | 'stretch' | 'doze'
+interface IdlePose {
+  tilt: number
+  yaw: number
+  lift: number
+  sy: number
+}
+
 interface IdleState {
   kind: IdleKind
   /** 动作开始时间（秒） */
@@ -59,6 +66,24 @@ interface IdleState {
   dur: number
   /** 下次开始新动作的时间（秒） */
   nextAt: number
+  /** 被互动 / 悬停打断时的淡出起点 */
+  fadeFrom?: IdlePose
+  fadeAt?: number
+}
+
+/** 单个待机小动作的平滑包络：起止导数为 0，不 sudden-start / sudden-stop */
+function idlePoseOf(kind: Exclude<IdleKind, 'rest'>, u: number): IdlePose {
+  const c = Math.max(0, Math.min(1, u))
+  const w = Math.sin(Math.PI * c)
+  const arc = Math.sin(Math.PI * c) ** 2
+  switch (kind) {
+    case 'tilt': return { tilt: Math.sin(c * Math.PI * 2) * 0.16 * w, yaw: 0, lift: 0, sy: 1 }
+    case 'look': return { tilt: 0, yaw: Math.sin(c * Math.PI * 2) * 0.26 * w, lift: 0, sy: 1 }
+    case 'hop': return { tilt: 0, yaw: 0, lift: arc * 24, sy: 1 + arc * 0.04 }
+    case 'sway': return { tilt: Math.sin(c * Math.PI * 4) * 0.085 * w, yaw: 0, lift: 0, sy: 1 }
+    case 'stretch': return { tilt: 0, yaw: 0, lift: 0, sy: 1 + w * 0.11 }
+    case 'doze': return { tilt: w * 0.11, yaw: 0, lift: 0, sy: 1 - w * 0.035 }
+  }
 }
 
 interface Template {
@@ -550,18 +575,38 @@ export class Pet3DRenderer {
     void env
   }
 
-  /** 待机小动作：没人动它们时轮流摆出，被悬停/拖拽时暂停 */
-  private tickIdle(draw: PetDraw, t: number): { tilt: number; yaw: number; lift: number; sy: number } {
-    const zero = { tilt: 0, yaw: 0, lift: 0, sy: 1 }
-    // 正在表演规则反应 / 被悬停 / 被拖拽时停掉随机待机小动作，让表情与器官看清
-    if (draw.hovering || draw.dragging || draw.plant?.reaction) return zero
-
+  /** 待机小动作：没人动它们时轮流摆出，被悬停/互动时平滑淡出而非硬停 */
+  private tickIdle(draw: PetDraw, t: number): IdlePose {
+    const zero: IdlePose = { tilt: 0, yaw: 0, lift: 0, sy: 1 }
     let st = this.idle.get(draw.def.id)
     if (!st) {
       // 各只错开起始时间，避免一排同时做动作
       st = { kind: 'rest', start: 0, dur: 0, nextAt: t + 1.5 + ((draw.phase % 1) + 1) * 6 }
       this.idle.set(draw.def.id, st)
     }
+
+    // 正在表演规则反应 / 被悬停 / 被拖拽：把进行中的待机动作平滑淡出，让表情与器官看清
+    const busy = draw.hovering || draw.dragging || Boolean(draw.plant?.reaction)
+    if (busy && st.kind !== 'rest' && !st.fadeFrom) {
+      const u = (t - st.start) / st.dur
+      if (u >= 0 && u < 1) st.fadeFrom = idlePoseOf(st.kind, u)
+      st.kind = 'rest'
+      st.nextAt = t + 0.45
+      st.fadeAt = t
+    }
+    // 即使悬停已经结束，也把未完成的淡出收完，避免残留姿势瞬跳
+    if (st.fadeFrom) {
+      const k = 1 - Math.min(1, Math.max(0, (t - (st.fadeAt ?? t)) / 0.28))
+      const e = k * k * (3 - 2 * k)
+      if (e <= 0.002) {
+        st.fadeFrom = undefined
+        st.fadeAt = undefined
+        return zero
+      }
+      const f = st.fadeFrom
+      return { tilt: f.tilt * e, yaw: f.yaw * e, lift: f.lift * e, sy: 1 + (f.sy - 1) * e }
+    }
+    if (busy) return zero
 
     // 睡着了：轻轻打盹（慢慢歪向一边 + 呼吸下沉）
     if (draw.sleeping) {
@@ -571,15 +616,15 @@ export class Pet3DRenderer {
 
     if (st.kind === 'rest') {
       if (t < st.nextAt) return zero
-      const kinds: IdleKind[] = ['tilt', 'look', 'hop', 'sway', 'stretch', 'doze']
+      const kinds: Exclude<IdleKind, 'rest'>[] = ['tilt', 'look', 'hop', 'sway', 'stretch', 'doze']
       // 用时间 + 相位稳定挑选，每只不同、也不整齐划一
-      const pick = kinds[Math.floor((((t * 3.17 + draw.phase * 9.73) % 1) + 1) * 1.0 * kinds.length) % kinds.length]
+      const pick = kinds[Math.floor((((t * 3.17 + draw.phase * 9.73) % 1) + 1) * kinds.length) % kinds.length]
       const durMap: Record<Exclude<IdleKind, 'rest'>, number> = {
         tilt: 1.7, look: 2.4, hop: 0.95, sway: 1.9, stretch: 2.0, doze: 2.8
       }
       st.kind = pick
       st.start = t
-      st.dur = durMap[pick as Exclude<IdleKind, 'rest'>] ?? 1.6
+      st.dur = durMap[pick] ?? 1.6
       return zero
     }
 
@@ -590,22 +635,7 @@ export class Pet3DRenderer {
       st.nextAt = t + 3 + ((((draw.phase * 7.31) % 1) + 1) % 1) * 5
       return zero
     }
-    const w = Math.sin(Math.PI * u) // 0→1→0 平滑包络
-    switch (st.kind) {
-      case 'tilt':
-        return { tilt: Math.sin(u * Math.PI * 2) * 0.16 * w, yaw: 0, lift: 0, sy: 1 }
-      case 'look':
-        return { tilt: 0, yaw: Math.sin(u * Math.PI * 2) * 0.26, lift: 0, sy: 1 }
-      case 'hop':
-        return { tilt: 0, yaw: 0, lift: Math.sin(Math.PI * u) * 24, sy: 1 + Math.sin(Math.PI * u) * 0.04 }
-      case 'sway':
-        return { tilt: Math.sin(u * Math.PI * 4) * 0.085, yaw: 0, lift: 0, sy: 1 }
-      case 'stretch':
-        return { tilt: 0, yaw: 0, lift: 0, sy: 1 + w * 0.11 }
-      case 'doze':
-        return { tilt: w * 0.11, yaw: 0, lift: 0, sy: 1 - w * 0.035 }
-    }
-    return zero
+    return idlePoseOf(st.kind, u)
   }
 
   /** 脚底柔和接触阴影：让小手办"坐实"在草坪上，而不是悬浮 */
