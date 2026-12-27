@@ -13,7 +13,7 @@ import type { PlantDrawInfo } from './PetRenderer'
 import { createStageRig, type StageRig } from './plant/stageRig'
 import { computeOrganPose } from './plant/rigModel'
 import type { PerchPose } from '../desktopPet/iconPerch'
-import { turnScale, clamp } from './motion'
+import { clamp } from './motion'
 import {
   BASE_PITCH, BASE_YAW, VOLUME_NORMAL_SCALE, applyVolumeLighting, fitKeyShadow,
   tickShadowMap, type ShadowClock, volumeAmbient, volumeEnv, volumeExposure
@@ -332,14 +332,14 @@ export class DesktopPet3D {
       const pose = d.pose
       const k = pose?.scale ?? 1
       const f = clamp(d.facingFrac ?? d.facing, -1, 1)
-      const sx = d.modelH * k * (pose?.scaleX ?? 1) * turnScale(f)
+      // 真实 3D 偏航转向：不再把 scale.x 压扁到 0 再镜像（2D 翻卡），
+      // 左右朝向直接对应绕 Y 轴的 ±偏航角，转向过程始终保有完整厚度与侧面轮廓。
+      const sx = d.modelH * k * (pose?.scaleX ?? 1)
       const sy = d.modelH * k * (pose?.scaleY ?? 1) * d.breath
       node.position.set(d.x, this.h - (d.y - d.lift), 0)
       node.scale.set(sx, sy, d.modelH * k)
-      // 倾斜也随朝向连续过零，避免转向中点 tilt 符号瞬跳
       node.rotation.z = -d.tilt * f + (pose?.rotZ ?? 0)
-      // 基础 3/4 展示角 + 连续转向，让真实厚度与侧面轮廓可见
-      node.rotation.y = f * BASE_YAW
+      node.rotation.y = f * (BASE_YAW + 0.22)
       node.rotation.x = BASE_PITCH
       const shadow = node.userData.shadow as THREE.Mesh | undefined
       if (shadow) {

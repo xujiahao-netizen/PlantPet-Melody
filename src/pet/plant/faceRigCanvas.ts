@@ -604,9 +604,9 @@ export function drawFaceRig(
   ctx.save()
   for (const cx of [EYE_L, EYE_R]) {
     const g = ctx.createRadialGradient(cx, EYE_Y - 4, 14, cx, EYE_Y - 4, 86)
-    g.addColorStop(0, `${pad}f6`)
-    g.addColorStop(0.52, `${pad}e8`)
-    g.addColorStop(0.82, `${pad}78`)
+    g.addColorStop(0, `${pad}d8`)
+    g.addColorStop(0.52, `${pad}bc`)
+    g.addColorStop(0.82, `${pad}48`)
     g.addColorStop(1, `${pad}00`)
     ctx.fillStyle = g
     ctx.beginPath()
@@ -615,9 +615,9 @@ export function drawFaceRig(
   }
   {
     const g = ctx.createRadialGradient(256, MOUTH_Y, 8, 256, MOUTH_Y, 72)
-    g.addColorStop(0, `${pad}f6`)
-    g.addColorStop(0.5, `${pad}e4`)
-    g.addColorStop(0.82, `${pad}68`)
+    g.addColorStop(0, `${pad}d4`)
+    g.addColorStop(0.5, `${pad}b8`)
+    g.addColorStop(0.82, `${pad}44`)
     g.addColorStop(1, `${pad}00`)
     ctx.fillStyle = g
     ctx.beginPath()
