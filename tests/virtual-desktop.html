@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>虚拟桌面 · 隔离自测环境</title>
+  <style>
+    html, body { margin: 0; padding: 0; background: #e9f1e6; overflow: hidden; }
+    #vd { position: relative; width: 1280px; height: 800px; overflow: hidden; }
+    #vd-bg, #vd-gl { position: absolute; left: 0; top: 0; width: 1280px; height: 800px; }
+    #vd-bg { z-index: 1; }
+    #vd-gl { z-index: 2; pointer-events: none; }
+  </style>
+</head>
+<body>
+  <div id="vd">
+    <canvas id="vd-bg" width="1280" height="800"></canvas>
+    <canvas id="vd-gl" width="1280" height="800"></canvas>
+  </div>
+  <script type="module" src="/tests/virtual-desktop.ts"></script>
+</body>
+</html>

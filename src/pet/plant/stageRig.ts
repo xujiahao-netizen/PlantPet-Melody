@@ -200,17 +200,39 @@ function petalShape(): THREE.ShapeGeometry {
   return remapUV(new THREE.ShapeGeometry(s, 14))
 }
 
-function flatMat(tex: THREE.Texture, opts: { opacity?: number; blending?: THREE.Blending; color?: string } = {}): THREE.MeshBasicMaterial {
-  return new THREE.MeshBasicMaterial({
+/**
+ * 植物器官表面材质：保留原有贴图、配色与透明裁剪，但改为参与统一立体光照的受光材质，
+ * 并开启深度写入，使花瓣/叶片/果实与 GLB 主体按真实前后关系互相遮挡，不再像不受光的平面贴片。
+ */
+function flatMat(tex: THREE.Texture, opts: { opacity?: number; blending?: THREE.Blending; color?: string } = {}): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({
     map: tex,
+    emissiveMap: tex,
+    emissive: new THREE.Color('#ffffff'),
+    emissiveIntensity: 0.22,
     color: opts.color ?? '#ffffff',
+    roughness: 0.82,
+    metalness: 0,
     transparent: true,
     opacity: opts.opacity ?? 1,
     alphaTest: 0.02,
     side: THREE.DoubleSide,
-    depthWrite: false,
-    toneMapped: false,
+    depthWrite: true,
+    toneMapped: true,
     blending: opts.blending ?? THREE.NormalBlending
+  })
+}
+
+/** 实心小件（花芯/花盘/茎/松针）受光材质：保住原色相与亮度基调，同时带出体块明暗 */
+function solidMat(color: THREE.ColorRepresentation): THREE.MeshStandardMaterial {
+  const c = new THREE.Color(color)
+  return new THREE.MeshStandardMaterial({
+    color: c,
+    emissive: c.clone(),
+    emissiveIntensity: 0.24,
+    roughness: 0.78,
+    metalness: 0,
+    toneMapped: true
   })
 }
 
@@ -250,7 +272,7 @@ function buildOrganRig(petId: PetId, organizer: THREE.Group, sharedRoot: THREE.G
       flower.add(pivot)
       petals.push(m)
     }
-    const core = new THREE.Mesh(track(new THREE.SphereGeometry(0.036, 16, 12)), track(new THREE.MeshBasicMaterial({ color: '#ffd15c', toneMapped: false })))
+    const core = new THREE.Mesh(track(new THREE.SphereGeometry(0.036, 16, 12)), track(solidMat('#ffd15c')))
     core.position.z = 0.012
     core.renderOrder = 9
     flower.add(core)
@@ -258,7 +280,7 @@ function buildOrganRig(petId: PetId, organizer: THREE.Group, sharedRoot: THREE.G
     const spines = new THREE.Group()
     root.add(spines)
     const spineGeo = track(new THREE.ConeGeometry(0.008, 0.085, 4))
-    const spineMat = track(new THREE.MeshBasicMaterial({ color: '#f4ffe8', toneMapped: false }))
+    const spineMat = track(solidMat('#f4ffe8'))
     for (let i = 0; i < 12; i++) {
       const pivot = new THREE.Group()
       pivot.rotation.z = (i / 12) * Math.PI * 2 + 0.2
@@ -314,7 +336,7 @@ function buildOrganRig(petId: PetId, organizer: THREE.Group, sharedRoot: THREE.G
     }
     const disk = new THREE.Mesh(
       track(new THREE.CylinderGeometry(0.056, 0.056, 0.026, 24)),
-      track(new THREE.MeshBasicMaterial({ color: '#8a5625', toneMapped: false }))
+      track(solidMat('#8a5625'))
     )
     disk.rotation.x = Math.PI / 2
     disk.position.z = 0.018
@@ -322,7 +344,7 @@ function buildOrganRig(petId: PetId, organizer: THREE.Group, sharedRoot: THREE.G
     flower.add(disk)
     const diskInner = new THREE.Mesh(
       track(new THREE.CylinderGeometry(0.034, 0.034, 0.03, 20)),
-      track(new THREE.MeshBasicMaterial({ color: '#ffcf58', toneMapped: false }))
+      track(solidMat('#ffcf58'))
     )
     diskInner.rotation.x = Math.PI / 2
     diskInner.position.z = 0.028
@@ -377,7 +399,7 @@ function buildOrganRig(petId: PetId, organizer: THREE.Group, sharedRoot: THREE.G
     }
     const stem = new THREE.Mesh(
       track(new THREE.CylinderGeometry(0.01, 0.014, 0.11, 8)),
-      track(new THREE.MeshBasicMaterial({ color: colors.dark, toneMapped: false }))
+      track(solidMat(colors.dark))
     )
     stem.position.y = -0.055
     root.add(stem)
@@ -436,7 +458,7 @@ function buildOrganRig(petId: PetId, organizer: THREE.Group, sharedRoot: THREE.G
     charm.add(fruit)
     const stem = new THREE.Mesh(
       track(new THREE.CylinderGeometry(0.008, 0.01, 0.06, 8)),
-      track(new THREE.MeshBasicMaterial({ color: '#4f8a4c', toneMapped: false }))
+      track(solidMat('#4f8a4c'))
     )
     stem.position.y = 0.01
     charm.add(stem)
@@ -483,7 +505,7 @@ function buildOrganRig(petId: PetId, organizer: THREE.Group, sharedRoot: THREE.G
     }
     const stem = new THREE.Mesh(
       track(new THREE.CylinderGeometry(0.011, 0.015, 0.075, 8)),
-      track(new THREE.MeshBasicMaterial({ color: colors.dark, toneMapped: false }))
+      track(solidMat(colors.dark))
     )
     stem.position.y = -0.015
     root.add(stem)
@@ -548,7 +570,7 @@ function buildOrganRig(petId: PetId, organizer: THREE.Group, sharedRoot: THREE.G
     ])
     const vineMesh = new THREE.Mesh(
       track(new THREE.TubeGeometry(curve, 36, 0.012, 6, false)),
-      track(new THREE.MeshBasicMaterial({ color: colors.main, toneMapped: false }))
+      track(solidMat(colors.main))
     )
     vineMesh.renderOrder = 9
     vine.add(vineMesh)
@@ -612,8 +634,8 @@ function buildOrganRig(petId: PetId, organizer: THREE.Group, sharedRoot: THREE.G
 
     const sprigs: { pivot: THREE.Group; base: number; needles: THREE.Mesh[] }[] = []
     const needleGeo = track(new THREE.ConeGeometry(0.007, 0.11, 4))
-    const needleMat = track(new THREE.MeshBasicMaterial({ color: colors.main, toneMapped: false }))
-    const needleLight = track(new THREE.MeshBasicMaterial({ color: colors.light, toneMapped: false }))
+    const needleMat = track(solidMat(colors.main))
+    const needleLight = track(solidMat(colors.light))
     for (let s = 0; s < 3; s++) {
       const pivot = new THREE.Group()
       const base = -0.85 + s * 0.85
@@ -645,7 +667,11 @@ function buildOrganRig(petId: PetId, organizer: THREE.Group, sharedRoot: THREE.G
               sp.needles[i].scale.y = 0.85 + 0.25 * open
             }
           }
-          for (const needle of [needleMat, needleLight]) needle.color.set(pose.glow > 0.6 ? colors.light : colors.main)
+          for (const needle of [needleMat, needleLight]) {
+            const c = pose.glow > 0.6 ? colors.light : colors.main
+            needle.color.set(c)
+            needle.emissive.set(c)
+          }
         }
       },
       dispose() {
@@ -770,8 +796,12 @@ export function createStageRig(petId: PetId, profile: PetProfile): StageRig {
     roughness: 0.86,
     metalness: 0,
     transparent: true,
-    depthTest: false,
-    depthWrite: false
+    // 参与真实深度遮挡：模型转到侧/背面时表情不会像贴纸一样穿透浮在最前
+    depthTest: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1
   })
   const faceMesh = new THREE.Mesh(faceGeo, faceMat)
   faceMesh.name = 'face-layer'
